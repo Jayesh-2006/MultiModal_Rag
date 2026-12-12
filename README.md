@@ -1,10 +1,10 @@
 # Multimodal Research & Retrieval Engine
 
-This SDK combines independent multimodal evidence components (Part 1), file and directory indexing (Part 2), and retrieval across documents, code and images (Part 3). Parts 4 and 5 cover planned generation and evaluation.
+This Python SDK indexes documents, code and images, retrieves ranked evidence and generates cited answers with Gemini. Parts 1–4 are implemented. Evaluation and presentation remain in Part 5.
 
 ## 1. Purpose
 
-Build a reusable Python engine that can retrieve relevant evidence from heterogeneous knowledge bases: PDF documents, text, tables, figures/charts/diagrams, standalone images, Markdown, and source code. Later it should combine evidence across documents and modalities, answer complex questions, perform bounded multi-hop retrieval when needed, and return citations that resolve to exact page regions or source lines.
+The engine retrieves evidence from PDFs, text, tables, figures, charts, diagrams, standalone images, Markdown and source code. It can combine evidence across documents and modalities, perform bounded multi-hop retrieval and return citations that resolve to stored page regions or source lines when available.
 
 Unlike ordinary text RAG, the engine preserves visual information as well as parsed text. Unlike ARI 3.0, code is one modality rather than the entire product. Unlike a chatbot, retrieval and source-grounded research are first-class capabilities. The project is intended to demonstrate practical information retrieval, multimodal ML and modular engineering with a reproducible demo and eventual evaluation.
 
@@ -34,7 +34,7 @@ Files: PDFs / Markdown / TXT / code / images
       Evaluation / demo / presentation           Part 5
 ```
 
-The indexing SDK composes the individually callable parsers, encoders, and stores. Retrieval uses the persisted evidence and vectors to return ranked hits with source locations.
+The indexing SDK composes the individually callable parsers, encoders, and stores. Retrieval uses the persisted evidence and vectors to return ranked hits with source locations. The `research_engine` package plans searches, builds multimodal context, calls Gemini and validates claim references.
 
 The `multimodal-rag` distribution provides the `multimodal_rag` package. `multimodal_rag.engine` exposes `RAGEngine`. `multimodal_rag.core` contains shared records, settings, encoders, and storage primitives. `multimodal_rag.indexing_engine` owns discovery, parsers, the indexing pipeline, and the manifest. `multimodal_rag.retrieval_engine` owns search routes, fusion, reranking, and evidence selection.
 
@@ -218,9 +218,67 @@ The three existing tests passed in Compose. The live retrieval check reopened th
 
 The local smoke script is `data/verify_part3_retrieval.py`. It uses the persisted Part 2 smoke corpus and index and stores the standalone image check separately. Formal retrieval benchmarking is deferred to Part 5.
 
-## 7. Part 4: generation and research intelligence (future)
+## 7. Part 4: generation and research intelligence
 
-Build evidence packets containing relevant text, code, structured tables, original page/crop images and source IDs. Use a configurable multimodal LLM (Gemini candidate) to synthesize grounded answers. Direct queries use simple one-pass retrieval; comparative/multi-hop questions may use typed evidence requirements, bounded query decomposition and additional retrieval only when useful. Cap hops, calls and context; stop on sufficient evidence or exhausted budget. Return uncertainty/abstention if evidence is inadequate. Citations resolve to actual document/page/region or code file/line. Validate reference existence separately from whether a claim is semantically supported; do not claim perfect grounding. No autonomous web agent, generic graph extraction or arbitrary tool execution.
+`RAGEngine.research(question, *, limits=ResearchLimits())` searches the current index and returns a `ResearchResult`. Indexing and `search()` work without Gemini credentials. No reindexing is needed.
+
+Set `GEMINI_API_KEY` in the environment or in an ignored `.env` file at the project root. Compose passes it to the app. Keep credentials out of TOML and source control. Research sends the question and selected evidence to Google's [Gemini generateContent API](https://ai.google.dev/api/generate-content). This can include code, prose, table Markdown, PNG images, source IDs, file names, page and line numbers. Use an index whose contents you can share with the provider. Local search makes no generation requests.
+
+The default model is `gemini-3.1-flash-lite`. Set `GEMINI_MODEL` to override `gemini_model`. The model must accept images and structured JSON output. Set `gemini_timeout` (HTTP timeout in seconds, default 45) and `gemini_max_output_tokens` (per response, default 2048) in `config.toml` or pass a `Settings` instance. Requests use the existing app libraries and no automatic retries.
+
+With a corpus already indexed, run from PowerShell in the repository root.
+
+```powershell
+docker compose up -d qdrant
+@'
+from multimodal_rag import RAGEngine, ResearchLimits
+
+engine = RAGEngine()
+result = engine.research(
+    "Which job has the most tickets in the linked list diagram, and what stride does the table give that job?",
+    limits=ResearchLimits(hits_per_hop=1),
+)
+print(result.answer)
+if result.abstained:
+    print(result.reason)
+for claim in result.claims:
+    for citation in claim.citations:
+        print(citation.ref, citation.source.path, citation.evidence_id, citation.locations)
+print(result.calls, result.hops)
+'@ | docker compose run --rm -T app python -
+```
+
+Use a question relevant to your corpus. The example needs the scheduling diagram and stride table. The app image with Parts 1–3 already contains HTTPX and Pydantic.
+
+### How a question is answered
+
+1. Direct questions use one search and at most one answer call. Local cues select visual or code search for explicit requests. General questions reuse Part 3 auto routing. Table queries can combine visual and lexical retrieval. The planner uses English language cues and can miss implicit requirements.
+2. For comparisons and compound questions, when budgets allow, Gemini first produces up to four ordered search requirements with a kind (general, document, code, visual or table). Research retrieves the first and asks Gemini to answer the entire question or identify a gap. A focused follow-up can use entities learned from earlier hits. Pending requirements provide fallback queries. Each search counts as one hop. Planning and answer attempts count toward the call limit. With just one hop or call available, the SDK skips decomposition.
+3. Context packets retain full chunks and stored PNGs. Page renders have different references from extracted regions. Evidence IDs are deduplicated across searches. Text and images that do not fit are omitted independently. The model sees only packets admitted to the current context.
+4. Generation stops on sufficient cited evidence, no useful remaining queries or an exhausted budget. Repeated searches are skipped and unchanged context does not trigger another answer call. Empty or inadequate evidence, missing citations and unknown references yield an abstention. Missing credentials, provider failures and malformed model output raise `GenerationError` separately from abstention. Invalid limits or model settings raise `ValueError`.
+
+Questions accept 1–512 characters after trimming and remain subject to the existing encoder token limits. `ResearchLimits` defaults to 3 hops, 4 model calls, 4 hits per hop (maximum 30), 12 packets, 12,000 evidence characters, 4 images and 8,000,000 raw image bytes per context. Set `max_images=0` for text-only packets. These are evidence budgets, excluding prompt instructions, metadata and encoding overhead.
+
+`result.answer` is assembled from `result.claims` with markers such as `[E1]`. Each claim's citations resolve locally to the indexed source including its hash, evidence ID, kind, stored locations and optional relative asset. Use `engine.assets.read(citation.asset)` when present. Page bounds and source line ranges retain the Part 1 conventions. Standalone images may have no location. References are local to one answer. `result.hops` records each query, search mode and newly supplied evidence IDs.
+
+Validation checks that each claim cites supplied packets and that the set of citations covers required evidence kinds. A page or standalone image can contain tabular data. Gemini judges sufficiency and semantic support. A valid reference alone cannot prove a claim, and a citation identifies the stored chunk or image at its original granularity.
+
+### Part 4 verification
+
+The existing Compose app reopened the Part 2 mixed index and Part 3 standalone image index with cached encoders. Live Gemini checks used one hit per hop to exercise follow-up retrieval.
+
+| Question | Observed result |
+|---|---|
+| How does the config loader select the Qdrant URL? | Environment override and TOML fallback, citing `config.py` lines 1–17. |
+| Which formats does the project support? | Cited the format list in `project-purpose.txt` line 1. |
+| How many tickets are in the diagram's middle node? | Job B, 50, citing PDF page 1. |
+| What strides are in the table headers? | A 100, B 200, C 40, citing the table crop and normalized bounds on page 2. |
+| Read the standalone linked list from left to right. | A 100, B 50, C 250, citing `linked-list.png`. |
+| Which job has the most tickets, and what is its stride? | Two searches and three model calls connected job C's 250 tickets on page 1 to stride 40 on page 2. |
+| What does the purpose say about code support, and how does the loader use QDRANT_URL? | Two searches and three calls with separate prose and code citations. |
+| What is the latency on a million documents? | Abstained because the evidence lacked that measurement. |
+
+The existing three tests passed. Local checks with Gemini credentials disabled exercised real search, packet deduplication, image and text budgets, invalid references, and call and packet limits. These small checks establish the workflow. Benchmarking remains in Part 5.
 
 ## 8. Part 5: evaluation and presentation (future)
 
@@ -232,4 +290,4 @@ The ordinary Python SDK depends on shared contracts and independently callable p
 
 ## 10. Project success
 
-Part 1 succeeds when each component independently processes real representative inputs and Qdrant/filesystem primitives round-trip the intended records and embeddings. Part 2 makes ingestion usable as a complete pipeline. Part 3 delivers multimodal search. Part 4 makes it an evidence-grounded research engine. Part 5 quantifies results and presents them. Only add scope after owner approval. See ROADMAP.md for current steps and acceptance criteria.
+Part 1 succeeds when each component independently processes real representative inputs and Qdrant/filesystem primitives round-trip the intended records and embeddings. Part 2 makes ingestion usable as a complete pipeline. Part 3 delivers multimodal search. Part 4 makes it an evidence-grounded research engine. Part 5 quantifies results and presents them. Only add scope after owner approval. See `docs/ROADMAP.md` in the local workspace for current steps and acceptance criteria.

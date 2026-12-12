@@ -5,13 +5,17 @@ from .core.config import Settings
 from .core.storage.assets import AssetStore
 from .core.storage.qdrant import VectorStore
 from .indexing_engine.pipeline import IndexingPipeline, IndexResult, SourceInspection
+from .research_engine.gemini import Gemini
+from .research_engine.models import ResearchLimits, ResearchResult
+from .research_engine.pipeline import research
 from .retrieval_engine.models import SearchHit, SearchMode
 from .retrieval_engine.pipeline import RetrievalPipeline
 
 
 class RAGEngine:
     def __init__(self, settings: Settings | None = None):
-        self._indexing = IndexingPipeline(settings)
+        self._settings = settings if settings is not None else Settings.load()
+        self._indexing = IndexingPipeline(self._settings)
         self._retrieval = RetrievalPipeline(
             self._indexing._text, self._indexing._code, self._indexing._sparse, self._indexing._visual,
         )
@@ -59,4 +63,10 @@ class RAGEngine:
         return self._retrieval.search(
             query, assets=self.assets, vectors=self.vectors, mode=mode, limit=limit,
             candidate_limit=candidate_limit,
+        )
+
+    def research(self, question: str, *, limits: ResearchLimits = ResearchLimits()) -> ResearchResult:
+        """Generate cited claims or abstain using a bounded number of searches and Gemini calls."""
+        return research(
+            question, search=self.search, assets=self.assets, client=Gemini(self._settings), limits=limits,
         )
