@@ -1,0 +1,27 @@
+services:
+  app:
+    build: .
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - models:/models
+      - D:/ari_final/data/models/nomic-ai--CodeRankEmbed/3c4b60807d71f79b43f3c4363786d9493691f8b1:/reference/coderank:ro
+      - D:/ari_final/data/models/Qdrant--bm25/22b8d2af71a76161e18dd432d2cee0eefa66e412:/reference/bm25:ro
+    environment:
+      HF_HOME: /models/huggingface
+      HF_MODULES_CACHE: /models/modules
+      QDRANT_URL: http://qdrant:6333
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+  qdrant:
+    image: qdrant/qdrant:v1.17.1
+    volumes:
+      - qdrant:/qdrant/storage
+volumes:
+  models:
+  qdrant:

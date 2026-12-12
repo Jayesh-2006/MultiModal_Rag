@@ -1,0 +1,199 @@
+# Multimodal Research & Retrieval Engine
+
+This SDK combines independent multimodal evidence components (Part 1) with file and directory indexing (Part 2). Parts 3–5 describe the planned retrieval, generation, and evaluation work.
+
+## 1. Purpose
+
+Build a reusable Python engine that can retrieve relevant evidence from heterogeneous knowledge bases: PDF documents, text, tables, figures/charts/diagrams, standalone images, Markdown, and source code. Later it should combine evidence across documents and modalities, answer complex questions, perform bounded multi-hop retrieval when needed, and return citations that resolve to exact page regions or source lines.
+
+Unlike ordinary text RAG, the engine preserves visual information as well as parsed text. Unlike ARI 3.0, code is one modality rather than the entire product. Unlike a chatbot, retrieval and source-grounded research are first-class capabilities. The project is intended to demonstrate practical information retrieval, multimodal ML and modular engineering with a reproducible demo and eventual evaluation.
+
+Example future workflow: index a research paper, implementation repository, architecture diagram and benchmark report; ask how the paper's algorithm is implemented and which published benchmark supports its performance claims. Retrieve explanatory text, code functions, tables and charts; combine evidence with a multimodal generator; cite each supporting source. Other corpora may contain manuals, reports or educational material. No domain-specific assumptions in the core.
+
+## 2. Overall architecture and parts
+
+```text
+Files: PDFs / Markdown / TXT / code / images
+                 |
+     Independent parsing components              Part 1
+                 |
+       Shared evidence + assets
+                 |
+   Text / code / sparse / visual encoders         Part 1
+                 |
+      Qdrant + filesystem primitives             Part 1
+                 |
+  Discovery / orchestration / sync / SDK         Part 2
+                 |
+  Query encoding + independent retrieval routes  Part 3
+                 |
+  Rank fusion / reranking / evidence selection   Part 3
+                 |
+  Context / VLM / citations / bounded multi-hop  Part 4
+                 |
+      Evaluation / demo / presentation           Part 5
+```
+
+The indexing SDK composes the individually callable parsers, encoders, and stores. Its output is persisted evidence and vectors for later retrieval.
+
+The `multimodal-rag` distribution provides the `multimodal_rag` package. `multimodal_rag.engine` exposes `RAGEngine`. `multimodal_rag.core` contains shared records, settings, encoders, and storage primitives. `multimodal_rag.indexing_engine` owns discovery, parsers, the indexing pipeline, and the manifest.
+
+## 3. Development environment (fixed)
+
+Windows host with PowerShell and Docker Desktop. Develop on Windows; all application execution is inside a Linux container. Docker Desktop uses its WSL2 backend internally for GPU access. Windows NVIDIA driver required; CUDA-capable PyTorch and its runtime dependencies are inside the application image. Do not install another local Python/PyTorch/CUDA stack or migrate the repo to WSL.
+
+| Service | Responsibility |
+|---|---|
+| `app` | Python SDK, Docling, code parsing, models, example scripts and tests; GPU access configured |
+| `qdrant` | Official vector database server, persistent volume |
+
+The Dockerfile uses Python 3.12.11 and CUDA-enabled PyTorch 2.7.1 wheels. The tested dependency set includes Transformers 4.57.1 and colpali-engine 0.3.13. Compose bind-mounts the source, keeps Linux model files and Qdrant data in persistent Docker volumes, and uses `http://qdrant:6333` from the app container. Qdrant has no host port. The app runs Python commands on demand.
+
+Preserve `.venv`, `.cache`, `.uv-cache` and existing weights. Host venv and Windows wheels cannot be reused as Linux binaries. Reuse compatible model snapshots/checkpoint files when available; use container-specific writable caches and avoid broken cross-platform symlinks. Add .gitignore/.dockerignore exclusions for caches, venv, generated data, weights and secrets. Never prune or wipe existing data. If Docker is unreachable, report that blocker rather than designing an alternate environment.
+
+Build and run from the repository root in PowerShell:
+
+```powershell
+docker ps
+docker compose build app
+docker compose up -d qdrant
+docker compose run --rm app python -m pytest -q
+docker compose run --rm app python examples/parsing.py README.md
+docker compose run --rm app python examples/parsing.py data/your-document.pdf
+docker compose run --rm app python examples/encoding.py
+docker compose run --rm app python examples/storage.py
+docker compose run --rm app python examples/storage.py --real
+docker compose run --rm app python examples/storage.py --code
+docker compose run --rm app python examples/storage.py --visual
+```
+
+Put a PDF or image under ignored `data/` before using its parsing example, and pass its path under the source bind mount to `examples/parsing.py`. `examples/encoding.py` loads all four models and may download missing checkpoints into the persistent model volume. Pass `text`, `code`, `sparse` or `visual` to run one encoder. `examples/storage.py` uses dedicated Qdrant example namespaces and writes evidence JSON under ignored `data/`. Its `--real`, `--code`, and `--visual` options exercise BGE/BM25, CodeRankEmbed/BM25, and ColSmol-500M vectors respectively. Docker GPU reference: https://docs.docker.com/desktop/features/gpu/ .
+
+Part 1 checks passed in the application container. Three targeted tests passed. A two-page PDF with a diagram and table yielded eight evidence records, two page renders and two crops with checked page bounds. BGE document/query vectors had 384 dimensions and CodeRankEmbed vectors had 768. ColSmol-500M produced 1135×128 page vectors and 16×128 query vectors with 2,892 MiB peak allocated GPU memory on the RTX 2050. Text, code and visual Qdrant collections each passed real-vector upsert, read, direct query and source deletion.
+
+### Part 1 component interface
+
+The parser functions are `parse_pdf(path, *, ocr=False, chunk_chars=1600)`, `parse_text(path, count=len, limit=1600)`, `parse_code(path)`, and `parse_image(path)`. Each returns a `ParsedOutput` with a `Source`, a list of `Evidence`, and any in-memory `ImageArtifact` records. An artifact carries its evidence ID, role, bytes, and media type. Its association is explicit; the parser does not write files. Text locations use one-based inclusive lines. PDF locations use one-based pages and normalized top-left coordinates. Unlocated items have no location rather than an estimated one. Text counting defaults to characters; callers can provide a tokenizer count function. Oversized PDF tables retain a full serialized record and produce row chunks. The chunks repeat column headers only when Docling marks them. A single source row may exceed the character budget to preserve row structure. Row chunks use Docling cell boxes when available and the whole table region otherwise. Code splitting uses CocoIndex's language detection and recursive splitter. Recognized extensions depend on the pinned CocoIndex version; unknown extensions fall back to plain text splitting. Code evidence reports a symbol only if the parser can establish one. Image parsing returns original bytes and a normalized RGB PNG artifact.
+
+`TextEncoder`, `CodeEncoder`, and `SparseEncoder` provide `documents(list[str])` and `query(str)`. `VisualEncoder` provides `document(PIL.Image)` and `query(str)`. They load models on first use and return `Embedding` records with model, revision, vector configuration, and finite values. Visual embeddings are matrices of token vectors. The text and code encoders run on CPU. Visual encoding requires the Compose GPU reservation. Source files with unusually long chunks can exceed an encoder's token limit and cause an error.
+
+`AssetStore(root)` writes and reads bytes through relative paths under the chosen data root, and saves or reads evidence JSON. `VectorStore(url, namespace)` creates or validates separate text, code, and visual Qdrant collections. `upsert(evidence, dense, sparse=None)`, `read(space, id)`, `by_source(space, source_id)`, and `delete_source(space, source_id)` are explicit storage operations. Text and code points require a dense vector and a BM25 sparse vector. Visual points use native MaxSim multivectors.
+
+The existing ARI CodeRankEmbed and BM25 checkpoint directories are mounted read-only under `/reference`. Missing model files are downloaded into the Linux model volume. The Windows `.venv`, `.cache`, and `.uv-cache` directories are excluded from the Docker build context.
+
+## 4. Part 1: independent core components
+
+### 4.1 Shared evidence contract
+
+Shared types live in `core/models.py` and settings live in `core/config.py`. They use dataclasses and typed records.
+
+- Source: stable ID, original path, file kind and SHA-256 content hash. Part 2 passes canonical paths to the parsers to give each file a consistent identity.
+- SourceLocation: one-based page number and normalized top-left `[x0,y0,x1,y1]` bounds; or one-based inclusive source lines for code/text. Preserve multiple PDF regions for multi-block evidence instead of inventing a bounding box. If unavailable, mark absent.
+- Evidence: ID, source ID, kind (`text`, `code`, `table`, `figure`, `page`, `image`), optional textual content, location(s), optional page/parent ID, optional durable asset reference, small modality-specific metadata.
+- Parsed output: evidence records plus explicit image artifacts (page renders and region crops) associated with evidence IDs; parsers need not persist files or call storage. Choose a simple concrete representation, document it, avoid hidden shared state.
+- Embedding output: dense vector, sparse indices/values or visual variable-length matrix; model/profile identity, revision and relevant preprocessing/vector configuration. Store finite values and reject incompatible shapes. Query and document encoders must be compatible.
+
+Public types may be refined during implementation; preserve semantic contracts. Use valid deterministic UUIDs for Qdrant points; define a clear source namespace. No relationship graph. Never fabricate metadata. Asset paths should be relative to a controlled data root, with path traversal protection. Unembedded evidence must remain available through explicit filesystem serialization, even if not a Qdrant point.
+
+### 4.2 Parsing modules
+
+The parser modules live under `multimodal_rag/indexing_engine/`.
+
+| Module | Output and behavior |
+|---|---|
+| `ingestion/pdf.py` | Docling layout-aware parsing; paragraphs/headings, table rows/headers, figure/caption metadata, rendered pages, crops and page provenance. Preserve page image when parsing loses information. Use Docling capabilities first; only add renderer dependency if needed. |
+| `ingestion/text.py` | Markdown/TXT paragraphs, headings, line provenance; token-limited chunks. Markdown code blocks remain document evidence. |
+| `ingestion/code.py` | ARI-inspired CocoIndex/Tree-sitter syntax-aware chunks; file, language, accurate line ranges, symbol only when available. Accept individual files; recursive repo traversal is Part 2. |
+| `ingestion/image.py` | PNG/JPEG/WebP validation, EXIF orientation and RGB normalization; preserve original/normalized asset references. |
+
+Use structural text chunks, around 350–450 tokens including headings, within encoder limits. Small tables stay intact; oversized tables split by rows with repeated headers and accurate provenance. Keep figures/crops and captions together. No LLM-generated captions, chart-to-table conversion, code execution or custom OCR engine. Use Docling OCR only as needed. Parsers may accept a tokenizer/count function without loading a model internally.
+
+ARI reference: inspect actual implementation rather than assuming its current APIs. Adapt splitter and CodeRankEmbed conventions; avoid importing ARI architecture, storage, external services or its environment. Directly reuse small compatible code only if licensing permits. CocoIndex full pipeline is not required; use the underlying splitter when practical.
+
+### 4.3 Embedding modules
+
+| Space | Initial choice | Device |
+|---|---|---|
+| Text | `BAAI/bge-small-en-v1.5` (384 dims expected) | CPU |
+| Code | `nomic-ai/CodeRankEmbed` | CPU |
+| Sparse | FastEmbed `Qdrant/bm25` | CPU |
+| Visual | `vidore/colSmol-500M` candidate; 256M candidate if necessary | RTX 2050, 4 GB |
+
+The existing encoders load models lazily. Visual encoding uses the checkpoint processor, FP16 inference, and one image per call. Stored multivectors exclude padding. Model upgrades must preserve the required embedding shape and use a matching query encoder.
+
+Implement document and query encoding primitives now (not search). Sparse indices/values and IDF handling must match Qdrant. Text and code stay in separate spaces, even if dimensions match. Visual output must be a matrix of patch/token vectors, not a pooled vector. Store actual identity/revision/config; changing model requires re-embedding affected evidence.
+
+### 4.4 Storage primitives
+
+Three dedicated Qdrant collections, with configurable namespace:
+
+| Collection | Vectors | Evidence |
+|---|---|---|
+| `text_evidence` | named dense and sparse | paragraphs, table text, captions |
+| `code_evidence` | named code dense and sparse | syntax-aware code chunks |
+| `visual_evidence` | native multivectors, MaxSim | rendered PDF pages and standalone images |
+
+Qdrant payloads carry evidence ID, source ID, kind, content, provenance, asset links, parent/page identity and actual embedding profiles. Sparse vectors use Qdrant's IDF modifier. Visual collections use exact MaxSim scoring. `AssetStore` persists originals, derived assets and evidence JSON. `VectorStore` creates and validates collections and supports explicit upsert, read and source-filtered deletion.
+
+## 5. Part 2: integrated indexing
+
+Run the SDK from the Compose app. Put a corpus under `data/corpus` and use paths as seen by the Linux container.
+
+```powershell
+docker compose up -d qdrant
+docker compose run --rm app python -c "from multimodal_rag import RAGEngine; engine = RAGEngine(); print(engine.index('data/corpus')); print(engine.stats())"
+```
+
+```python
+from multimodal_rag import RAGEngine
+
+engine = RAGEngine()  # Optional multimodal_rag.core.config.Settings instance.
+result = engine.index("data/corpus", ignore=("examples/generated", "*.min.js"))
+print(result.indexed, result.skipped, result.failures)
+inspection = engine.inspect("data/corpus/manual.pdf")
+print(engine.stats())
+```
+
+| Method | Behavior |
+|---|---|
+| `index(path, *, ignore=(), ocr=False)` | Index a supported file or a directory tree. Skip sources with an unchanged SHA-256 and pipeline configuration. Keep sources whose input files are missing. |
+| `sync(directory, *, ignore=(), ocr=False)` | Index the directory and remove tracked sources that are missing inside its scope. Preserve ignored paths and sources outside that directory. |
+| `remove(path)` | Remove one tracked source's Qdrant points and managed files while preserving the input file. Returns whether a source was registered. |
+| `inspect(path)` | Read the manifest entry and committed evidence JSON by input path. Returns `None` for an unregistered source and an empty evidence list during an interrupted operation. |
+| `stats()` | Count indexed, pending and removing sources, and committed evidence records across the namespace. |
+
+`index` and `sync` return `IndexResult` with `indexed`, `skipped`, and `removed` lists of `Source` records and a `failures` mapping of source IDs to error messages. Discovery errors, such as a missing directory, raise before writes. An invalid manifest raises instead of being replaced. Use `ocr=True` for PDFs that need Docling OCR. Changing OCR settings rebuilds affected PDFs.
+
+Discovery supports `.pdf`, `.md`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.webp`, and common source-code extensions such as `.py`, `.c`, `.cpp`, `.go`, `.rs`, `.java`, `.js`, and `.ts`. Directory walks skip symlinks, hidden entries, managed index storage, and common generated or dependency directories such as `node_modules`, `build`, and `__pycache__`. Custom ignore patterns are case-sensitive `fnmatch` patterns against slash-separated paths relative to the supplied directory, or the basename for a single file. A pattern matching a directory skips its subtree.
+
+Source IDs are deterministic UUIDs of absolute container paths. Keep the same mount path between runs. Moving a file gives it a new ID, and explicit sync removes its old entry when the old path is missing within scope. The manifest and source files live under `<data_root>/indexes/<namespace>/`. Pair that directory with its `<namespace>_index` Qdrant collections. PDF text and available captions/table text go to the text collection, code goes to its own collection, and PDF page renders and normalized standalone images go to the visual collection. Evidence JSON includes provenance and asset paths for items without vectors, including any unembedded regions. Both standalone image versions and any PDF crops are preserved.
+
+The manifest records `pending` before writing evidence and vectors. It commits `indexed` with evidence paths and actual embedding profiles after required writes and stale-record cleanup. A failed parse leaves the previous index intact. A failure after `pending` can leave partial points or files in the raw stores. Index the file again to repair it. `remove` records `removing` before cleanup and can be retried by path. Run one writer per namespace. Recovery is file-level, so a retry reprocesses the entire source. A skip compares file bytes and pipeline settings and does not audit the stores or reload models. Use a fresh namespace when changing embedding models or rebuilding after external storage loss. Large files can require substantial memory, and individual chunks that exceed encoder token limits surface as source failures.
+
+### Part 2 verification
+
+The existing Compose app indexed a two-page PDF with a figure and table, Python source, a plain-text excerpt, and a standalone PNG using cached checkpoints. The first pass persisted 12 evidence records and 11 Qdrant points (7 text, 1 code, 3 visual). Both PDF page renders, the figure and table crops, and both standalone image versions were readable through `AssetStore`. One PDF evidence record had no vector point and remained inspectable. The stored Qdrant payloads matched the evidence IDs, asset paths and embedding profiles in the manifest.
+
+The second pass skipped all four files. Shortening the text input rebuilt one file and pruned its obsolete point and evidence JSON. Explicit removal kept the input intact, and directory sync removed the missing image within scope. Sync preserved out-of-scope paths, missing ignored paths and a subtree replaced by a symlink. Punctuation-only text produced a dense vector with an empty BM25 token set. After an injected interruption following one real point write, a new SDK instance retried the pending source and removed the stale point. A separate Compose app process reopened the filesystem and Qdrant state, inspected the recovered source and skipped the unchanged PDF. Retrying an interrupted explicit removal also cleared the managed files and remaining index state.
+
+Text and code inputs use UTF-8. Verification covered this small corpus with PDF OCR disabled. Throughput, larger documents, scanned PDFs, and retrieval quality were outside this check.
+
+## 6. Part 3: retrieval (future)
+
+Independent retrieval routes for lexical BM25, dense text, dense code and visual text-to-image/page MaxSim. Encode queries with each matching model. Route by query intent/modality, but visual search must be able to discover pages independently of text results. Combine rankings using reciprocal rank fusion rather than averaging unrelated raw scores; align hits through evidence/page IDs, deduplicate and preserve source provenance. Add simple reranking and page-to-region evidence selection; retain whole page as fallback. Start with exact visual scoring on small corpora and optimize only if necessary. Expose SDK search results and interpretable scores/traces. No LLM required for basic retrieval.
+
+## 7. Part 4: generation and research intelligence (future)
+
+Build evidence packets containing relevant text, code, structured tables, original page/crop images and source IDs. Use a configurable multimodal LLM (Gemini candidate) to synthesize grounded answers. Direct queries use simple one-pass retrieval; comparative/multi-hop questions may use typed evidence requirements, bounded query decomposition and additional retrieval only when useful. Cap hops, calls and context; stop on sufficient evidence or exhausted budget. Return uncertainty/abstention if evidence is inadequate. Citations resolve to actual document/page/region or code file/line. Validate reference existence separately from whether a claim is semantically supported; do not claim perfect grounding. No autonomous web agent, generic graph extraction or arbitrary tool execution.
+
+## 8. Part 5: evaluation and presentation (future)
+
+After a functional engine exists, compare BM25, dense, visual and fused retrieval on suitable licensed public benchmark subsets (ViDoRe candidate for page retrieval; M3DocVQA candidate for multi-document QA), plus a small curated mixed-modal/code evidence set if useful. Verify actual dataset access/license and split before use; no downloads now. Measure retrieval Recall@K/nDCG, evidence completeness, answer/citation quality and latency/index size/memory. Separate retrieval from generation evaluation; compare essential ablations only. Never invent metrics. Present a mixed corpus demo, architecture, limitations and reproducible results. Optional thin FastAPI/UI around SDK, not a replacement for it. No obligation to add UI if it does not improve the demo.
+
+## 9. Modularity and non-goals
+
+The ordinary Python SDK depends on shared contracts and independently callable parser, encoder and storage modules. Indexing uses the two-service Compose environment. Any future API can delegate to the SDK. Concurrent writers and background jobs are outside the current scope.
+
+## 10. Project success
+
+Part 1 succeeds when each component independently processes real representative inputs and Qdrant/filesystem primitives round-trip the intended records and embeddings. Part 2 makes ingestion usable as a complete pipeline. Part 3 delivers multimodal search. Part 4 makes it an evidence-grounded research engine. Part 5 quantifies results and presents them. Only add scope after owner approval. See ROADMAP.md for current steps and acceptance criteria.

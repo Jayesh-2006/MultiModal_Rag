@@ -1,0 +1,9 @@
+.git
+.venv
+.cache
+.uv-cache
+data
+**/__pycache__
+.env
+*.safetensors
+*.bin
