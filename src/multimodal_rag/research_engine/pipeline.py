@@ -1,23 +1,28 @@
-"""Run bounded, evidence-dependent retrieval through the existing search SDK."""
-from collections.abc import Callable
+"""Run bounded, evidence-dependent retrieval through the shared retrieval pipeline."""
 
 from ..core.storage.assets import AssetStore
-from ..retrieval_engine.models import SearchHit
+from ..core.storage.qdrant import VectorStore
+from ..retrieval_engine.pipeline import RetrievalPipeline, available_routes, indexed_entries
 from .context import build_context
 from .generation import generate_answer, resolve_claims
 from .gemini import Gemini
 from .models import Hop, ResearchLimits, ResearchResult
-from .planning import plan_query, search_mode
+from .planning import plan_query, select_routes
 
 
 def research(
-    question: str, *, search: Callable[..., list[SearchHit]], assets: AssetStore,
+    question: str, *, retrieval: RetrievalPipeline, assets: AssetStore, vectors: VectorStore,
     client: Gemini, limits: ResearchLimits,
 ) -> ResearchResult:
     question = question.strip()
     if not 1 <= len(question) <= 512:
         raise ValueError("Research questions must contain 1 to 512 characters")
-    plan, calls = plan_query(question, client, limits)
+    entries = indexed_entries(assets)
+    available = available_routes(entries)
+    if not available:
+        return ResearchResult((), (), 0, "No indexed evidence is available.")
+    file_types = sorted({entry.source.kind for entry in entries.values()})
+    plan, calls, plan_fallback = plan_query(question, client, available, file_types, limits)
     pending = list(plan.requirements)
     hits = []
     hops = []
@@ -27,25 +32,32 @@ def research(
 
     while pending and len(hops) < limits.max_hops and calls < limits.max_calls:
         need = pending.pop(0)
-        mode = search_mode(need)
-        key = (mode, " ".join(need.query.casefold().split()))
+        entries = indexed_entries(assets)
+        available = available_routes(entries)
+        routes, mode, fallback = select_routes(need, available)
+        key = (routes, " ".join(need.query.casefold().split()))
         if key in seen:
             continue
         seen.add(key)
-        hits.extend(search(need.query, mode=mode, limit=limits.hits_per_hop))
+        hits.extend(retrieval.search_routes(
+            need.query, routes, entries=entries, assets=assets, vectors=vectors,
+            rerank=len(routes) > 1 if mode is None else mode in {"auto", "hybrid"},
+            limit=limits.hits_per_hop,
+        ))
         packets = build_context(
             hits, assets, max_chars=limits.max_chars, max_images=limits.max_images,
             max_image_bytes=limits.max_image_bytes, max_packets=limits.max_packets,
         )
         added = tuple(p.evidence.id for p in packets if p.evidence.id not in supplied)
-        hops.append(Hop(need.query, mode, added))
+        hops.append(Hop(need.query, mode, added, routes, tuple(need.routes), plan_fallback or fallback))
+        plan_fallback = None
         if not added:
             continue
         supplied.update(added)
         calls += 1
         can_search = (len(hops) < limits.max_hops and calls < limits.max_calls
-                      and len(packets) < limits.max_packets and len(plan.requirements) > 1)
-        draft = generate_answer(client, question, plan, packets, can_search)
+                      and len(packets) < limits.max_packets)
+        draft = generate_answer(client, question, plan, packets, can_search, available, hops[-1])
         if draft.sufficient:
             claims = resolve_claims(draft, packets, plan)
             if claims:

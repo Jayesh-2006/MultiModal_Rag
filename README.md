@@ -1,6 +1,6 @@
 # Multimodal Research & Retrieval Engine
 
-This Python SDK indexes documents, code and images, retrieves ranked evidence and generates cited answers with Gemini. Parts 1–4 are implemented. Evaluation and presentation remain in Part 5.
+This Python SDK indexes documents, code and images, retrieves ranked evidence and generates cited answers with Gemini. Parts 1–4.1 are implemented. Evaluation and presentation remain in Part 5.
 
 ## 1. Purpose
 
@@ -24,6 +24,8 @@ Files: PDFs / Markdown / TXT / code / images
       Qdrant + filesystem primitives             Part 1
                  |
   Discovery / orchestration / sync / SDK         Part 2
+                 |
+  Search modes or Gemini research plan          Parts 3 / 4.1
                  |
   Query encoding + independent retrieval routes  Part 3
                  |
@@ -218,7 +220,7 @@ The three existing tests passed in Compose. The live retrieval check reopened th
 
 The local smoke script is `data/verify_part3_retrieval.py`. It uses the persisted Part 2 smoke corpus and index and stores the standalone image check separately. Formal retrieval benchmarking is deferred to Part 5.
 
-## 7. Part 4: generation and research intelligence
+## 7. Parts 4 and 4.1 — Research and semantic routing
 
 `RAGEngine.research(question, *, limits=ResearchLimits())` searches the current index and returns a `ResearchResult`. Indexing and `search()` work without Gemini credentials. No reindexing is needed.
 
@@ -244,26 +246,47 @@ if result.abstained:
 for claim in result.claims:
     for citation in claim.citations:
         print(citation.ref, citation.source.path, citation.evidence_id, citation.locations)
-print(result.calls, result.hops)
+print(result.calls)
+for hop in result.hops:
+    print(hop.query, hop.requested_routes, hop.routes, hop.mode, hop.fallback_reason)
 '@ | docker compose run --rm -T app python -
 ```
 
 Use a question relevant to your corpus. The example needs the scheduling diagram and stride table. The app image with Parts 1–3 already contains HTTPX and Pydantic.
 
-### How a question is answered
+### Part 4.1 request lifecycle
 
-1. Direct questions use one search and at most one answer call. Local cues select visual or code search for explicit requests. General questions reuse Part 3 auto routing. Table queries can combine visual and lexical retrieval. The planner uses English language cues and can miss implicit requirements.
-2. For comparisons and compound questions, when budgets allow, Gemini first produces up to four ordered search requirements with a kind (general, document, code, visual or table). Research retrieves the first and asks Gemini to answer the entire question or identify a gap. A focused follow-up can use entities learned from earlier hits. Pending requirements provide fallback queries. Each search counts as one hop. Planning and answer attempts count toward the call limit. With just one hop or call available, the SDK skips decomposition.
-3. Context packets retain full chunks and stored PNGs. Page renders have different references from extracted regions. Evidence IDs are deduplicated across searches. Text and images that do not fit are omitted independently. The model sees only packets admitted to the current context.
-4. Generation stops on sufficient cited evidence, no useful remaining queries or an exhausted budget. Repeated searches are skipped and unchanged context does not trigger another answer call. Empty or inadequate evidence, missing citations and unknown references yield an abstention. Missing credentials, provider failures and malformed model output raise `GenerationError` separately from abstention. Invalid limits or model settings raise `ValueError`.
+1. Python reads the committed manifest. An empty index yields an abstention with zero calls. With at least two calls available, Gemini receives the question, indexed file extensions, available routes and search limits. One planning call handles both decomposition and route selection, including direct and single-hop questions. A direct question normally has one requirement. A compound question can have up to four ordered requirements.
+2. Each requirement has a standalone `query`, a required citation `kind` (general, document, code, visual or table) and a list of `routes`. For example, `{"query":"token validation","kind":"code","routes":["code","code_sparse"]}` searches both dense and sparse vectors of the code collection and still requires a code citation. A visual search can supply a table. The initial plan determines the required citation kinds.
+3. Python validates routes against committed source profiles at each hop and runs the selected set directly. All routes share a single hit limit after Part 3 fusion, PDF grouping and evidence selection. Explicit multi-route searches use the existing term-coverage boost. Explicit single routes retain unboosted ranks. Model selection never bypasses embedding compatibility checks or source filtering.
+4. Context packets retain full chunks and stored PNGs. Page renders have separate references from extracted regions. Evidence IDs are deduplicated across searches. Text and images that do not fit are omitted independently. Gemini sees only admitted packets.
+5. Gemini assesses the entire question and either supplies cited claims or identifies a gap. Its response can include a focused follow-up with new routes, even after a direct question. Follow-ups take priority over pending requirements. The same normalized query may run again with a different route set. Reordered duplicates are skipped. Unchanged context triggers no answer call. Research stops on a valid answer, exhausted limits or no useful remaining search.
+
+| Route in a research requirement | Search performed |
+|---|---|
+| `text` | BGE semantic search over document and extracted PDF text |
+| `sparse` | BM25 over document text only |
+| `code` | CodeRankEmbed semantic search over source code |
+| `code_sparse` | BM25 over source code, useful for exact identifiers |
+| `visual` | Independent ColSmol MaxSim search over rendered pages and standalone images |
+
+Public `search(mode="sparse")` still covers both BM25 collections. Its six deterministic modes remain available without Gemini.
+
+### Budgets, routing diagnostics and errors
+
+Each retrieval attempt costs one hop. Planning and each answer attempt count toward `max_calls`. For a direct question with usable evidence, planning typically adds one Gemini request and its latency before generation. Follow-up selection occurs inside an answer attempt. A new answer attempt requires remaining budget and new evidence. With `max_calls=1`, the SDK reserves generation by using the Part 4 local rules. A single hop with two calls still permits semantic planning.
+
+Each `Hop` reports the query, `requested_routes` from Gemini, `routes` executed in canonical order and newly supplied `evidence_ids`. A valid selection has `mode=None`. Duplicate, unknown and unavailable names are filtered out. Any remaining valid subset runs without expansion. If none survive, the Part 4 kind-to-mode rules select a deterministic mode, filtered to available sources. The resulting route tuple can be empty. The hop records that mode and a `fallback_reason` of `empty_routes`, `invalid_routes` or `unavailable_routes`. A one-call budget or a completed but malformed initial plan uses local classification on the original question with `call_budget` or `invalid_plan`. The malformed plan still consumes its call.
+
+Missing credentials, HTTP errors, blocked or unfinished responses and malformed answer drafts raise `GenerationError`. Invalid limits or model settings raise `ValueError`. Inadequate evidence or invalid citations produce an abstention with a reason. Route availability describes indexed profiles and cannot guarantee a relevant match, an admissible packet or a correct answer.
 
 Questions accept 1–512 characters after trimming and remain subject to the existing encoder token limits. `ResearchLimits` defaults to 3 hops, 4 model calls, 4 hits per hop (maximum 30), 12 packets, 12,000 evidence characters, 4 images and 8,000,000 raw image bytes per context. Set `max_images=0` for text-only packets. These are evidence budgets, excluding prompt instructions, metadata and encoding overhead.
 
-`result.answer` is assembled from `result.claims` with markers such as `[E1]`. Each claim's citations resolve locally to the indexed source including its hash, evidence ID, kind, stored locations and optional relative asset. Use `engine.assets.read(citation.asset)` when present. Page bounds and source line ranges retain the Part 1 conventions. Standalone images may have no location. References are local to one answer. `result.hops` records each query, search mode and newly supplied evidence IDs.
+`result.answer` is assembled from `result.claims` with markers such as `[E1]`. Each claim's citations resolve locally to the indexed source including its hash, evidence ID, kind, stored locations and optional relative asset. Use `engine.assets.read(citation.asset)` when present. Page bounds and source line ranges retain the Part 1 conventions. Standalone images may have no location. References are local to one answer.
 
 Validation checks that each claim cites supplied packets and that the set of citations covers required evidence kinds. A page or standalone image can contain tabular data. Gemini judges sufficiency and semantic support. A valid reference alone cannot prove a claim, and a citation identifies the stored chunk or image at its original granularity.
 
-### Part 4 verification
+### Historical Part 4 verification
 
 The existing Compose app reopened the Part 2 mixed index and Part 3 standalone image index with cached encoders. Live Gemini checks used one hit per hop to exercise follow-up retrieval.
 
@@ -279,6 +302,26 @@ The existing Compose app reopened the Part 2 mixed index and Part 3 standalone i
 | What is the latency on a million documents? | Abstained because the evidence lacked that measurement. |
 
 The existing three tests passed. Local checks with Gemini credentials disabled exercised real search, packet deduplication, image and text budgets, invalid references, and call and packet limits. These small checks establish the workflow. Benchmarking remains in Part 5.
+
+### Part 4.1 verification
+
+The Compose app reopened the existing mixed and standalone image indexes without reindexing. With Gemini credentials disabled, all six search modes returned evidence. Scripted model responses with real retrieval verified document-only BM25, code-only BM25, combined text and visual routes, duplicate filtering, fallback for invalid, empty and unavailable selections, and rejection of unknown citation references.
+
+Six tests passed, including three new routing tests. In a small live comparison, the same seven questions ran against Part 4 (`15d0fd7`) and Part 4.1 with `gemini-3.1-flash-lite`, one hit per hop and otherwise default limits. The mixed index had seven committed sources. Times cover each entire research request after warming the encoders with a hybrid search. Each cell lists executed routes by hop, Gemini calls and elapsed seconds. A repeated set indicates a rewritten query.
+
+| Question | Part 4 | Part 4.1 | Evidence and answer |
+|---|---|---|---|
+| Which file formats does the project aim to support? | text+sparse · 1 · 3.85 s | text+sparse · 2 · 4.18 s | Part 4 abstained. The rewritten query retrieved the format list in `project-purpose.txt` line 1 using the same routes. |
+| Where is QDRANT_URL read and what is its fallback? | code · 2 · 4.19 s | text+code+code_sparse · 2 · 4.75 s | Both found `config.py` lines 1–17. Part 4 overstated the dataclass default. Part 4.1 described the environment override and TOML fallback correctly. |
+| How does the loader decide which database endpoint to use at startup? | text+sparse · 1 · 4.81 s | text+code+code_sparse twice · 2 · 6.89 s | Both abstained. Even with code routes, scheduling PDF text won the single hit. The second search added no evidence. |
+| How many tickets does the middle node between the head and NULL hold? | text+sparse · 1 · 3.59 s | text+sparse+visual · 2 · 7.25 s | Part 4 got algorithm text and abstained. Part 4.1 cited page 1 for Job B, 50 tickets. |
+| What does the project purpose say about source code support, and how does the loader use QDRANT_URL? | text → code · 3 · 9.06 s | text+sparse → code+code_sparse · 3 · 12.67 s | Both cited prose and the loader. Part 4 found the purpose statement. Part 4.1 cited the less specific indexed `skip-me.txt` excerpt on code as a modality. |
+| Which job has the most tickets in the linked list diagram, and what stride does the table give that job? | visual → text+sparse+visual · 3 · 9.16 s | visual → text+sparse+visual twice · 4 · 16.41 s | Both linked Job C's 250 tickets on page 1 to stride 40 on page 2. Part 4.1 cited the table region and both pages after an extra search. |
+| What is the measured latency on a million documents? | text+sparse · 1 · 2.27 s | text+sparse twice · 2 · 6.52 s | Both abstained. The index contains no such measurement. |
+
+The seven Part 4.1 planning calls took 0.81–4.45 seconds each. A separate one-hop, two-call loader request selected only `code` and `code_sparse`, cited the correct loader and finished in 5.32 seconds. The different result illustrates how route choices and competition for a single hit can affect the answer.
+
+An earlier pass missed the implicit visual cue, rejected the format answer at citation validation and returned HTTP 429 during planning for the latency and one-hop checks. The table reflects a new run with requests spaced apart and revised guidance about spatial questions, runtime behavior and the shared hit limit. A one-call identifier check in the earlier pass used deterministic `auto` retrieval (text, sparse, code and code_sparse) and generation in 2.95 seconds. It cited the correct file but overstated the fallback when a TOML key is absent. Citation validation alone cannot detect that error. These are individual observations. Generation variability, query rewriting, retrieval and provider timing all affect the outcome.
 
 ## 8. Part 5: evaluation and presentation (future)
 

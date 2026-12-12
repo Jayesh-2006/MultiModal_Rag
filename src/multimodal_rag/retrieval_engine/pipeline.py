@@ -34,8 +34,10 @@ _VISUAL_CUES = re.compile(
 )
 
 
-def _routes_for(query: str, mode: SearchMode) -> tuple[Route, ...]:
+def routes_for(query: str, mode: SearchMode) -> tuple[Route, ...]:
     if mode != "auto":
+        if mode not in _MODE_ROUTES:
+            raise ValueError(f"Unknown search mode: {mode!r}")
         return _MODE_ROUTES[mode]
     routes: list[Route] = ["text", "sparse"]
     if _CODE_CUES.search(query):
@@ -43,6 +45,19 @@ def _routes_for(query: str, mode: SearchMode) -> tuple[Route, ...]:
     if _VISUAL_CUES.search(query):
         routes.append("visual")
     return tuple(routes)
+
+
+def indexed_entries(assets: AssetStore) -> dict[str, ManifestEntry]:
+    return {key: entry for key, entry in Manifest(assets).entries.items() if entry.status == "indexed"}
+
+
+def _supports(entry: ManifestEntry, route: Route) -> bool:
+    space = ROUTE_SPACES[route]
+    return space in entry.profiles and _QUERY_SPACES.get(route, space) in entry.profiles
+
+
+def available_routes(entries: dict[str, ManifestEntry]) -> tuple[Route, ...]:
+    return tuple(route for route in ROUTE_SPACES if any(_supports(e, route) for e in entries.values()))
 
 
 def _page_id(evidence: Evidence, entry: ManifestEntry) -> str | None:
@@ -95,15 +110,21 @@ class RetrievalPipeline:
         limit: int = 10,
         candidate_limit: int = 30,
     ) -> list[SearchHit]:
+        return self.search_routes(
+            query, routes_for(query, mode), entries=indexed_entries(assets), assets=assets, vectors=vectors,
+            rerank=mode in {"auto", "hybrid"}, limit=limit, candidate_limit=candidate_limit,
+        )
+
+    def search_routes(
+        self, query: str, routes: tuple[Route, ...], *, entries: dict[str, ManifestEntry],
+        assets: AssetStore, vectors: VectorStore, rerank: bool, limit: int, candidate_limit: int = 30,
+    ) -> list[SearchHit]:
+        """Run exact routes against the committed sources used for route validation."""
         query = query.strip()
         if not query:
             raise ValueError("Search query must contain text")
-        if mode != "auto" and mode not in _MODE_ROUTES:
-            raise ValueError(f"Unknown search mode: {mode!r}")
         if type(limit) is not int or type(candidate_limit) is not int or not 1 <= limit <= candidate_limit:
             raise ValueError("Search limits must be integers with 1 <= limit <= candidate_limit")
-
-        entries = {key: entry for key, entry in Manifest(assets).entries.items() if entry.status == "indexed"}
 
         @cache
         def read(relative: str) -> Evidence:
@@ -126,11 +147,11 @@ class RetrievalPipeline:
             return self._encode[space](query)
 
         groups: dict[str, dict[Route, RouteMatch]] = {}
-        for route in _routes_for(query, mode):
+        for route in routes:
             collection_space = ROUTE_SPACES[route]
             query_space = _QUERY_SPACES.get(route, collection_space)
             indexed = {key: entry.profiles[query_space] for key, entry in entries.items()
-                       if collection_space in entry.profiles and query_space in entry.profiles}
+                       if _supports(entry, route)}
             if not indexed:
                 continue
             profile = next(iter(indexed.values()))
@@ -155,7 +176,7 @@ class RetrievalPipeline:
             regions = regions_by_page(entry.source.id).get(key, []) if page and "visual" in matches else []
             selected, coverage = _select_evidence(matches, page, regions, terms)
             fused = reciprocal_rank_fusion(matches.values())
-            reranked = fused * (1 + 0.25 * coverage) if mode in {"auto", "hybrid"} else fused
+            reranked = fused * (1 + 0.25 * coverage) if rerank else fused
             results.append(SearchHit(selected, entry.source, page, matches, fused, reranked, coverage))
 
         return sorted(results, key=lambda hit: (-hit.rerank_score, -hit.fusion_score, hit.evidence.id))[:limit]

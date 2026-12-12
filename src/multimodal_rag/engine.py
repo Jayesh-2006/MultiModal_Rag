@@ -68,5 +68,6 @@ class RAGEngine:
     def research(self, question: str, *, limits: ResearchLimits = ResearchLimits()) -> ResearchResult:
         """Generate cited claims or abstain using a bounded number of searches and Gemini calls."""
         return research(
-            question, search=self.search, assets=self.assets, client=Gemini(self._settings), limits=limits,
+            question, retrieval=self._retrieval, assets=self.assets, vectors=self.vectors,
+            client=Gemini(self._settings), limits=limits,
         )

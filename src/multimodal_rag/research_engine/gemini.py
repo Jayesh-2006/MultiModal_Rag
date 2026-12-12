@@ -17,6 +17,10 @@ class GenerationError(RuntimeError):
     """Configuration, provider or response failure, distinct from lack of evidence."""
 
 
+class InvalidModelOutput(GenerationError):
+    """Gemini completed the request but returned content outside the requested schema."""
+
+
 def _parts(prompt: str, packets: list[Packet]) -> list[dict]:
     parts = [{"text": prompt}]
     for p in packets:
@@ -73,5 +77,7 @@ class Gemini:
                 raise GenerationError("Gemini did not finish the structured response")
             text = "".join(part["text"] for part in candidate["content"]["parts"] if not part.get("thought"))
             return schema.model_validate_json(text, strict=True)
-        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError, ValidationError):
+        except ValidationError:
+            raise InvalidModelOutput(f"Invalid Gemini {schema.__name__} response") from None
+        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError):
             raise GenerationError("Invalid or blocked Gemini structured response") from None

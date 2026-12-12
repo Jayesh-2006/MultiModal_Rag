@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.models import Source, SourceLocation
 from ..retrieval_engine.models import SearchMode
+from ..retrieval_engine.routes import ROUTE_SPACES, Route
 
 
 @dataclass(frozen=True)
@@ -46,8 +47,11 @@ class Claim:
 @dataclass(frozen=True)
 class Hop:
     query: str
-    mode: SearchMode
+    mode: SearchMode | None
     evidence_ids: tuple[str, ...]
+    routes: tuple[Route, ...] = ()
+    requested_routes: tuple[str, ...] = ()
+    fallback_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,8 @@ class Requirement(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     query: str = Field(min_length=1, max_length=512)
     kind: Literal["general", "document", "code", "visual", "table"]
+    # Constrain Gemini's schema but retain unexpected names for per-hop validation and diagnostics.
+    routes: list[str] = Field(json_schema_extra={"items": {"type": "string", "enum": list(ROUTE_SPACES)}})
 
 
 class Plan(BaseModel):
