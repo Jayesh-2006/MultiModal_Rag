@@ -1,8 +1,12 @@
 from collections.abc import Collection
 from dataclasses import asdict
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from ..models import Evidence, Embedding, EmbeddingProfile
+
+if TYPE_CHECKING:
+    from qdrant_client.models import ScoredPoint
 
 
 class VectorStore:
@@ -70,6 +74,49 @@ class VectorStore:
 
     def read(self, space: str, evidence_id: str):
         return self.client.retrieve(self.collection(space), [evidence_id], with_vectors=True)
+
+    def query(
+        self,
+        space: str,
+        embedding: Embedding,
+        *,
+        source_ids: Collection[str],
+        limit: int,
+    ) -> list["ScoredPoint"]:
+        """Query a named vector for the supplied sources without modifying collections."""
+        from qdrant_client import models as m
+
+        if not source_ids:
+            return []
+        vector_space = embedding.profile.space
+        query: list | m.SparseVector = embedding.values
+        if vector_space == "sparse":
+            if space not in {"text", "code"}:
+                raise ValueError("Sparse queries require a text or code collection")
+            if not embedding.indices:
+                return []
+            query = m.SparseVector(indices=embedding.indices, values=embedding.values)
+        elif vector_space != space:
+            raise ValueError("Query vector and collection spaces must match")
+
+        name = self.collection(space)
+        profile_key = "sparse_profile" if vector_space == "sparse" else "model_profile"
+        hits = self.client.query_points(
+            name,
+            query=query,
+            using=vector_space,
+            query_filter=m.Filter(must=[
+                m.FieldCondition(key="source_id", match=m.MatchAny(any=list(source_ids)))
+            ]),
+            search_params=m.SearchParams(exact=True) if space == "visual" else None,
+            limit=limit,
+            with_payload=["source_id", profile_key],
+            with_vectors=False,
+        ).points
+        profile = asdict(embedding.profile)
+        if any((hit.payload or {}).get(profile_key) != profile for hit in hits):
+            raise ValueError(f"Query profile differs from stored vectors in {name}")
+        return hits
 
     def by_source(self, space: str, source_id: str):
         from qdrant_client import models as m

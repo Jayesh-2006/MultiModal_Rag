@@ -1,6 +1,6 @@
 # Multimodal Research & Retrieval Engine
 
-This SDK combines independent multimodal evidence components (Part 1) with file and directory indexing (Part 2). Parts 3–5 describe the planned retrieval, generation, and evaluation work.
+This SDK combines independent multimodal evidence components (Part 1), file and directory indexing (Part 2), and retrieval across documents, code and images (Part 3). Parts 4 and 5 cover planned generation and evaluation.
 
 ## 1. Purpose
 
@@ -34,9 +34,9 @@ Files: PDFs / Markdown / TXT / code / images
       Evaluation / demo / presentation           Part 5
 ```
 
-The indexing SDK composes the individually callable parsers, encoders, and stores. Its output is persisted evidence and vectors for later retrieval.
+The indexing SDK composes the individually callable parsers, encoders, and stores. Retrieval uses the persisted evidence and vectors to return ranked hits with source locations.
 
-The `multimodal-rag` distribution provides the `multimodal_rag` package. `multimodal_rag.engine` exposes `RAGEngine`. `multimodal_rag.core` contains shared records, settings, encoders, and storage primitives. `multimodal_rag.indexing_engine` owns discovery, parsers, the indexing pipeline, and the manifest.
+The `multimodal-rag` distribution provides the `multimodal_rag` package. `multimodal_rag.engine` exposes `RAGEngine`. `multimodal_rag.core` contains shared records, settings, encoders, and storage primitives. `multimodal_rag.indexing_engine` owns discovery, parsers, the indexing pipeline, and the manifest. `multimodal_rag.retrieval_engine` owns search routes, fusion, reranking, and evidence selection.
 
 ## 3. Development environment (fixed)
 
@@ -178,9 +178,45 @@ The second pass skipped all four files. Shortening the text input rebuilt one fi
 
 Text and code inputs use UTF-8. Verification covered this small corpus with PDF OCR disabled. Throughput, larger documents, scanned PDFs, and retrieval quality were outside this check.
 
-## 6. Part 3: retrieval (future)
+## 6. Part 3: retrieval
 
-Independent retrieval routes for lexical BM25, dense text, dense code and visual text-to-image/page MaxSim. Encode queries with each matching model. Route by query intent/modality, but visual search must be able to discover pages independently of text results. Combine rankings using reciprocal rank fusion rather than averaging unrelated raw scores; align hits through evidence/page IDs, deduplicate and preserve source provenance. Add simple reranking and page-to-region evidence selection; retain whole page as fallback. Start with exact visual scoring on small corpora and optimize only if necessary. Expose SDK search results and interpretable scores/traces. No LLM required for basic retrieval.
+Call `search` from the same SDK and namespace used for indexing. Existing Part 2 indexes work as-is. Search uses the manifest to scope queries to committed sources and checks query embedding profiles against the index. Missing modalities are skipped. A blank query or invalid search limits raise `ValueError`.
+
+```powershell
+docker compose run --rm app python -c "from multimodal_rag import RAGEngine; engine = RAGEngine(); print([(hit.source.path, hit.evidence.kind, hit.evidence.locations) for hit in engine.search('Which phase schedules ready tasks?', limit=3)])"
+```
+
+```python
+from multimodal_rag import RAGEngine
+
+engine = RAGEngine()
+for hit in engine.search("Show the diagram for the retry sequence", mode="hybrid", limit=5):
+    print(hit.source.path, hit.evidence.kind, hit.evidence.locations)
+    print({route: (match.rank, match.score) for route, match in hit.matches.items()})
+    if hit.evidence.asset:
+        image_bytes = engine.assets.read(hit.evidence.asset)
+```
+
+| `mode` | Active retrieval routes |
+|---|---|
+| `auto` | Dense text and text BM25. Query terms such as `function` or `diagram` add the corresponding code or visual routes. |
+| `hybrid` | All available routes. |
+| `text` | BGE dense text. |
+| `sparse` | BM25 in the text and code collections, with Qdrant IDF. |
+| `code` | CodeRankEmbed dense code. |
+| `visual` | ColSmol text-to-page and text-to-image search with exact Qdrant MaxSim. |
+
+Visual search queries the visual collection directly. Use `visual` or `hybrid` when visual relevance is implicit in the query. The visual model requires Docker GPU access and loads when a visual route has indexed sources.
+
+`search(query, *, mode="auto", limit=10, candidate_limit=30)` returns a list of `SearchHit` records. Each route requests up to `candidate_limit` points. Hits for the same PDF page are grouped using the stored provenance. Other hits are grouped by evidence ID. Grouping can yield fewer than `limit` hits. Reciprocal rank fusion sums `1 / (60 + rank)` using each route's best rank in the group. In `auto` and `hybrid` modes, the engine reranks the fused results with a bounded boost based on query-term coverage in the selected evidence.
+
+Each hit includes the original `Source`, selected `Evidence`, its PDF `page` when available, and each contributing route's raw score, one-based rank, and matched evidence. `fusion_score`, `rerank_score`, and `term_coverage` expose the final ranking signals. Visual PDF hits use a region when a retrieved match or query-term overlap supports one. A page with no supported region returns the full render. Region bounds and image assets come from the existing evidence records. Route scores use their respective model's scoring scale.
+
+### Part 3 verification
+
+The three existing tests passed in Compose. The live retrieval check reopened the Part 2 verification index with cached models. Dense text and BM25 both ranked the project-purpose excerpt first for their respective queries. Dense code and code BM25 found the TOML configuration loader at lines 1–17. Exact MaxSim ranked the linked-list diagram page first and returned the full page render. Hybrid retrieval ranked the stride-scheduling table on page 2 first, returning its crop and bounds with matching text, BM25 and visual ranks. For standalone image retrieval, the linked-list crop ranked above the stride-table crop in a separate verification namespace.
+
+The local smoke script is `data/verify_part3_retrieval.py`. It uses the persisted Part 2 smoke corpus and index and stores the standalone image check separately. Formal retrieval benchmarking is deferred to Part 5.
 
 ## 7. Part 4: generation and research intelligence (future)
 

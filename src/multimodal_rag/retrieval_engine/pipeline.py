@@ -1,0 +1,161 @@
+"""Search the committed index and assemble source-resolving evidence."""
+from collections.abc import Sequence
+from functools import cache
+import re
+
+from ..core.embeddings.code import CodeEncoder
+from ..core.embeddings.sparse import SparseEncoder
+from ..core.embeddings.text import TextEncoder
+from ..core.embeddings.visual import VisualEncoder
+from ..core.models import Embedding, Evidence, stable_id
+from ..core.storage.assets import AssetStore
+from ..core.storage.qdrant import VectorStore
+from ..indexing_engine.manifest import Manifest, ManifestEntry
+from .models import RouteMatch, SearchHit, SearchMode
+from .ranking import query_terms, reciprocal_rank_fusion, term_coverage
+from .routes import ROUTE_SPACES, Route, run_route
+
+_MODE_ROUTES: dict[str, tuple[Route, ...]] = {
+    "hybrid": tuple(ROUTE_SPACES),
+    "text": ("text",),
+    "sparse": ("sparse", "code_sparse"),
+    "code": ("code",),
+    "visual": ("visual",),
+}
+_QUERY_SPACES = {"sparse": "sparse", "code_sparse": "sparse"}
+_CODE_CUES = re.compile(
+    r"\b(?:code|class|constant|function|method|module|implementation|implement|source code|symbol|"
+    r"repository|repo|python|javascript|typescript)\b|\b\w+_\w+\b|\.(?:py|cpp|js|ts|rs|go)\b|`",
+    re.IGNORECASE,
+)
+_VISUAL_CUES = re.compile(
+    r"\b(?:chart|plot|graph|diagram|figure|illustration|image|photo|picture|"
+    r"screenshot|table|page|color|colour|visual|look(?:s)? like)\b", re.IGNORECASE,
+)
+
+
+def _routes_for(query: str, mode: SearchMode) -> tuple[Route, ...]:
+    if mode != "auto":
+        return _MODE_ROUTES[mode]
+    routes: list[Route] = ["text", "sparse"]
+    if _CODE_CUES.search(query):
+        routes.extend(("code", "code_sparse"))
+    if _VISUAL_CUES.search(query):
+        routes.append("visual")
+    return tuple(routes)
+
+
+def _page_id(evidence: Evidence, entry: ManifestEntry) -> str | None:
+    if evidence.kind == "page":
+        return evidence.id
+    if entry.source.kind == ".pdf":
+        for location in evidence.locations:
+            if location.page is not None:
+                key = stable_id(evidence.source_id, f"page:{location.page}")
+                return key if key in entry.evidence else None
+    return None
+
+
+def _select_evidence(
+    matches: dict[Route, RouteMatch],
+    page: Evidence | None,
+    regions: Sequence[Evidence],
+    terms: set[str],
+) -> tuple[Evidence, float]:
+    matched: dict[str, list[RouteMatch]] = {}
+    for match in matches.values():
+        if match.evidence.kind != "page":
+            matched.setdefault(match.evidence.id, []).append(match)
+    candidates = {key: rows[0].evidence for key, rows in matched.items()}
+    for region in regions:
+        if region.id not in candidates and term_coverage(terms, region.content) > 0:
+            candidates[region.id] = region
+    if not candidates and page is not None:
+        return page, 0.0
+
+    def priority(item: Evidence) -> tuple[float, float, str]:
+        return (-term_coverage(terms, item.content),
+                -reciprocal_rank_fusion(matched.get(item.id, ())), item.id)
+
+    evidence = min(candidates.values(), key=priority)
+    return evidence, term_coverage(terms, evidence.content)
+
+
+class RetrievalPipeline:
+    def __init__(self, text: TextEncoder, code: CodeEncoder, sparse: SparseEncoder, visual: VisualEncoder):
+        self._encode = {"text": text.query, "code": code.query, "sparse": sparse.query, "visual": visual.query}
+
+    def search(
+        self,
+        query: str,
+        *,
+        assets: AssetStore,
+        vectors: VectorStore,
+        mode: SearchMode = "auto",
+        limit: int = 10,
+        candidate_limit: int = 30,
+    ) -> list[SearchHit]:
+        query = query.strip()
+        if not query:
+            raise ValueError("Search query must contain text")
+        if mode != "auto" and mode not in _MODE_ROUTES:
+            raise ValueError(f"Unknown search mode: {mode!r}")
+        if type(limit) is not int or type(candidate_limit) is not int or not 1 <= limit <= candidate_limit:
+            raise ValueError("Search limits must be integers with 1 <= limit <= candidate_limit")
+
+        entries = {key: entry for key, entry in Manifest(assets).entries.items() if entry.status == "indexed"}
+
+        @cache
+        def read(relative: str) -> Evidence:
+            return assets.read_evidence(relative)
+
+        @cache
+        def regions_by_page(source_id: str) -> dict[str, list[Evidence]]:
+            entry = entries[source_id]
+            pages: dict[str, list[Evidence]] = {}
+            for path in entry.evidence.values():
+                item = read(path)
+                if item.kind in {"text", "figure", "table"} and item.content:
+                    page_id = _page_id(item, entry)
+                    if page_id is not None and any(location.bounds for location in item.locations):
+                        pages.setdefault(page_id, []).append(item)
+            return pages
+
+        @cache
+        def encode(space: str) -> Embedding:
+            return self._encode[space](query)
+
+        groups: dict[str, dict[Route, RouteMatch]] = {}
+        for route in _routes_for(query, mode):
+            collection_space = ROUTE_SPACES[route]
+            query_space = _QUERY_SPACES.get(route, collection_space)
+            indexed = {key: entry.profiles[query_space] for key, entry in entries.items()
+                       if collection_space in entry.profiles and query_space in entry.profiles}
+            if not indexed:
+                continue
+            profile = next(iter(indexed.values()))
+            if any(stored != profile for stored in indexed.values()):
+                raise ValueError(f"Inconsistent index profiles for {route!r}")
+            rows = run_route(route, encode(query_space), vectors=vectors, limit=candidate_limit,
+                             source_ids=indexed.keys(), expected_profile=profile)
+            for rank, row in enumerate(rows, start=1):
+                entry = entries[row.source_id]
+                if (path := entry.evidence.get(row.evidence_id)) is None:
+                    continue
+                evidence = read(path)
+                key = _page_id(evidence, entry) or evidence.id
+                groups.setdefault(key, {}).setdefault(route, RouteMatch(evidence, rank, row.score))
+
+        terms = query_terms(query)
+        results = []
+        for key, matches in groups.items():
+            entry = entries[next(iter(matches.values())).evidence.source_id]
+            anchor = read(entry.evidence[key])
+            page = anchor if anchor.kind == "page" else None
+            regions = regions_by_page(entry.source.id).get(key, []) if page and "visual" in matches else []
+            selected, coverage = _select_evidence(matches, page, regions, terms)
+            fused = reciprocal_rank_fusion(matches.values())
+            reranked = fused * (1 + 0.25 * coverage) if mode in {"auto", "hybrid"} else fused
+            results.append(SearchHit(selected, entry.source, page, matches, fused, reranked, coverage))
+
+        return sorted(results, key=lambda hit: (-hit.rerank_score, -hit.fusion_score, hit.evidence.id))[:limit]

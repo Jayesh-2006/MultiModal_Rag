@@ -5,11 +5,16 @@ from .core.config import Settings
 from .core.storage.assets import AssetStore
 from .core.storage.qdrant import VectorStore
 from .indexing_engine.pipeline import IndexingPipeline, IndexResult, SourceInspection
+from .retrieval_engine.models import SearchHit, SearchMode
+from .retrieval_engine.pipeline import RetrievalPipeline
 
 
 class RAGEngine:
     def __init__(self, settings: Settings | None = None):
         self._indexing = IndexingPipeline(settings)
+        self._retrieval = RetrievalPipeline(
+            self._indexing._text, self._indexing._code, self._indexing._sparse, self._indexing._visual,
+        )
 
     @property
     def assets(self) -> AssetStore:
@@ -46,3 +51,12 @@ class RAGEngine:
     def stats(self) -> dict[str, int]:
         """Count sources by status and committed evidence records."""
         return self._indexing.stats()
+
+    def search(
+        self, query: str, *, mode: SearchMode = "auto", limit: int = 10, candidate_limit: int = 30,
+    ) -> list[SearchHit]:
+        """Retrieve ranked evidence from the committed index."""
+        return self._retrieval.search(
+            query, assets=self.assets, vectors=self.vectors, mode=mode, limit=limit,
+            candidate_limit=candidate_limit,
+        )
