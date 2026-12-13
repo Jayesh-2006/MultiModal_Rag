@@ -1,6 +1,6 @@
 # Multimodal Research & Retrieval Engine
 
-This Python SDK indexes documents, code and images, retrieves ranked evidence and generates cited answers with Gemini. Parts 1–4.1 are implemented. Evaluation and presentation remain in Part 5.
+This Python SDK indexes documents, code and images, retrieves ranked evidence and generates cited answers with Gemini. Part 4.2 adds opt-in local routing for research. Evaluation and presentation remain in Part 5.
 
 ## 1. Purpose
 
@@ -25,7 +25,7 @@ Files: PDFs / Markdown / TXT / code / images
                  |
   Discovery / orchestration / sync / SDK         Part 2
                  |
-  Search modes or Gemini research plan          Parts 3 / 4.1
+  Search modes or adaptive research planning    Parts 3 / 4.1 / 4.2
                  |
   Query encoding + independent retrieval routes  Part 3
                  |
@@ -322,6 +322,68 @@ Six tests passed, including three new routing tests. In a small live comparison,
 The seven Part 4.1 planning calls took 0.81–4.45 seconds each. A separate one-hop, two-call loader request selected only `code` and `code_sparse`, cited the correct loader and finished in 5.32 seconds. The different result illustrates how route choices and competition for a single hit can affect the answer.
 
 An earlier pass missed the implicit visual cue, rejected the format answer at citation validation and returned HTTP 429 during planning for the latency and one-hop checks. The table reflects a new run with requests spaced apart and revised guidance about spatial questions, runtime behavior and the shared hit limit. A one-call identifier check in the earlier pass used deterministic `auto` retrieval (text, sparse, code and code_sparse) and generation in 2.95 seconds. It cited the correct file but overstated the fallback when a TOML key is absent. Citation validation alone cannot detect that error. These are individual observations. Generation variability, query rewriting, retrieval and provider timing all affect the outcome.
+
+### Part 4.2 local intent and complexity prediction
+
+```python
+baseline = engine.research(question, strategy="gemini")
+adaptive = engine.research(question, strategy="adaptive")
+print(adaptive.answer, adaptive.diagnostics)
+```
+
+`strategy="gemini"` remains the default. `strategy="adaptive"` reuses the existing CPU BGE-small encoder and caches embeddings of 41 general-purpose example questions in the SDK instance. `IntentPredictor(TextEncoder()).predict(question, available_routes)` is also callable independently of Gemini and Qdrant. It uses unprefixed embeddings for symmetric question similarity. Normal text retrieval still uses its existing passage-search prefix and index profile.
+
+The closest examples vote on complexity (`direct`, `independent`, `dependent`, or `uncertain`), a route combination and a provisional citation kind. The shortcut requires the two closest examples to agree, a second-neighbour cosine of at least 0.60, and gaps of at least 0.035 to competing intent and complexity predictions. The scores are heuristic margins. A complex or uncertain prediction, a predicted route missing from the index, or a visual prediction without image context uses the existing planner when the call budget permits.
+
+Both strategies use the same retrieval, evidence assessment, citations and budgets. Gemini can request a follow-up on either path. If a locally routed search or its follow-ups leave insufficient evidence, the same planner can reopen the plan once when a hop and two calls remain and the packet budget has room. The second call is reserved for evidence assessment and answer generation. Provider errors still surface. `search()` remains independent of both routing strategies and Gemini credentials.
+
+`ResearchResult.diagnostics` reports predicted routes and complexity, cosine and margins, the routing decision, whether initial Gemini planning ran, planning calls, any later replan and predictor and research latency. `hops` gives actual iterations with requested and executed routes and any fallback. `calls` gives total Gemini calls for a completed request.
+
+#### Focused investigation
+
+| Candidate | Fit for this SDK |
+|---|---|
+| Complexity classifier and escalation | Adaptive-RAG trains a smaller classifier with automatically collected retrieval outcome labels. The complexity split and the FrugalGPT cascade informed the gate. Training or calibrating such a classifier here would require representative corpus and retrieval outcomes. [Adaptive-RAG](https://aclanthology.org/2024.naacl-long.389/) · [FrugalGPT](https://arxiv.org/abs/2305.05176) |
+| Embedding centroids or nearest neighbours | Both reuse BGE with one CPU query embedding and small cached vectors. A centroid is simple but can smooth over distinct cases like identifier lookups and behavior questions. Neighbours retain these differences and can vote on route sets, complexity and ambiguity using general examples. The BGE model card warns that absolute cosine is task-dependent. [Semantic Router](https://docs.aurelio.ai/docs/semantic-router/v1/user-guide/concepts/overview) · [BGE-small model card](https://huggingface.co/BAAI/bge-small-en-v1.5) |
+| Lightweight classifier on frozen embeddings | A linear head can predict each route independently and handle complexity in a separate head with little inference overhead. It needs labeled modality combinations, ambiguity and complexity examples plus held-out data to select cutoffs. SetFit also describes optional encoder fine-tuning with a small labeled set. [SetFit](https://arxiv.org/abs/2209.11055) |
+| Pretrained intent model or zero-shot NLI | Existing intent models commonly predict fixed domain labels. Zero-shot NLI accepts custom labels and can score each independently, but adds a checkpoint and a query/label inference pair for each route and complexity hypothesis. Generalization and confidence still need checks on these labels. [Intent and out-of-scope classification](https://aclanthology.org/D19-1131/) · [DistilBERT MNLI model card](https://huggingface.co/typeform/distilbert-base-uncased-mnli) |
+
+The nearest-neighbour gate is the smallest candidate that reuses the installed model, can represent multiple routes, and exposes competing predictions without training or a new dependency. Example coverage and domain shift limit its reliability. It can confuse document phrasing, implementation phrasing and numerical questions, and it cannot infer corpus answerability from the question alone.
+
+#### Part 4.2 verification
+
+The Compose comparison used the same seven committed sources and all five available routes for Part 4 (`15d0fd7`), Part 4.1 (`6d3418d`), and Part 4.2. Each strategy used `gemini-3.1-flash-lite` and default `ResearchLimits` (four hits per hop, up to three hops and four calls). Each process warmed all retrieval encoders with a hybrid search. The adaptive process also warmed its exemplar cache. Ten corpus-specific questions were held out from the encoder examples and threshold choice. Answer and citation checks used the stored sources, including both scheduling PDF pages and `config.py` lines 1–17. The run includes one completed attempt per question and strategy, with provider retries reported separately. These timings reflect individual requests and include provider variability.
+
+Warm prediction took 25–86 ms (38 ms median). In the live run, first prediction took 0.95 s with BGE already loaded and 1.34 s with a fresh BGE encoder on the same cached weights. The initial hybrid warm-up loaded all four encoders and was timed outside the requests. The run reused the Qdrant index and cached weights. Eleven Compose tests passed with the Gemini credential cleared, including targeted tests for abstention on weak or unavailable intent, adaptive follow-up and budget-limited replanning.
+
+| Strategy | Questions with initial planning | Gemini calls | Hops | Route executions (visual) | Median warm latency | Total warm latency |
+|---|---:|---:|---:|---:|---:|---:|
+| Part 4 rules | 1/10 | 13 | 12 | 30 (2) | 2.88 s | 42.41 s |
+| Part 4.1 Gemini | 10/10 | 27 | 17 | 36 (2) | 7.41 s | 72.71 s |
+| Part 4.2 adaptive | 8/10 | 23 | 17 | 34 (3) | 6.32 s | 71.72 s |
+
+The dependent question received HTTP 429 once in Part 4.1 and once in Part 4.2. Both completed on retry. The table excludes the failed attempts and cooldowns. Only two fewer calls are attributable to the local gate. Two more came from fewer generation calls on the unanswerable question. The adaptive run executed visual retrieval three times, including the previously missed diagram.
+
+Each strategy cell gives the routes per hop, total Gemini calls and warm elapsed time. Arrows separate hops and `×` marks repetitions with different query text.
+
+| Held-out question | Part 4 | Part 4.1 | Part 4.2 | Evidence and answer check |
+|---|---|---|---|---|
+| Primary aim of the proposed Python engine | text+sparse+code+code_sparse · 1 · 2.88 s | text+sparse · 2 · 3.77 s | text+sparse · 1 · 4.18 s | All cited the purpose excerpt at line 1. Adaptive skipped planning. |
+| Source file defining `Settings.load` | text+sparse+code+code_sparse · 1 · 2.77 s | code+code_sparse · 2 · 3.09 s | code+code_sparse · 2 · 3.80 s | All correctly cited `config.py` lines 1–17. Adaptive predicted code and escalated because complexity was uncertain. |
+| Qdrant endpoint without an environment override | text+sparse · 1 · 3.27 s | code+code_sparse · 2 · 5.20 s | code+code_sparse · 2 · 3.40 s | Part 4 missed the loader and abstained. The other two cited the loader and identified TOML as the fallback but overstated the dataclass URL default. |
+| What connects directly to the head pointer? | text+sparse · 1 · 2.70 s | text+sparse+code+code_sparse · 2 · 6.69 s | text+visual · 1 · 6.34 s | Adaptive skipped planning, found Job A and cited PDF page 1. The baselines used extracted text and described a node or the list without identifying Job A. |
+| B's stride in the pass-counter example | text+sparse · 1 · 3.52 s | text+sparse · 2 · 11.13 s | text+sparse+visual · 2 · 5.39 s | Part 4 answered 200 and cited the table on page 2. Both Gemini-planned runs retrieved the table and drafted 200, then rejected the citation because the plan required prose. |
+| Whether the scheduling picture is a type the project can retrieve | text+sparse+visual · 1 · 3.66 s | visual → text+sparse · 3 · 7.76 s | visual → text+sparse · 3 · 8.58 s | All retrieved the diagram and scope evidence. Part 4 and 4.1 supported diagram retrieval. The adaptive answer misread “material” and incorrectly concluded the project could not retrieve it. |
+| B's schedule share and the loader's default file | text+sparse · 1 · 2.55 s | text+sparse → code+code_sparse · 3 · 7.08 s | text+sparse → code+code_sparse · 3 · 6.30 s | The Gemini-planned paths correctly cited PDF page 2 for 12.5% and `config.py` for `config.toml`. Part 4 missed the code and abstained. |
+| Process immediately before NULL and its share of tickets | text ×2 → text+sparse+code+code_sparse+visual · 4 · 15.68 s | text+sparse → text+sparse+visual · 3 · 7.73 s | text+sparse ×3 · 3 · 13.48 s | Part 4 and 4.1 identified Job C and 62.5% using PDF pages 1 and 2. Adaptive delegated planning and abstained after the planner and follow-ups stayed with prose and missed the diagram. |
+| Which one is the default? | text+sparse · 1 · 2.88 s | text+sparse ×3 · 4 · 9.53 s | text+sparse ×3 · 4 · 12.45 s | All abstained on the unresolved referent. |
+| Peak indexing memory for a million pages | text+sparse · 1 · 2.50 s | text+sparse ×3 · 4 · 10.73 s | text+sparse ×2 · 2 · 7.79 s | All abstained. The index has no such measurement. |
+
+Keep Part 4.1 as the default. Both local shortcuts produced supported answers, and the gate escalated on the six other answerable questions plus the ambiguous and unanswerable questions. The predictor marked all eight as uncertain, so this run gives little evidence about how well it can distinguish independent and dependent retrieval. Total warm time was close to Part 4.1, and the two runs had different planner and answer failures even on requests that took the shared Gemini path. The observed call savings support keeping adaptive routing available for comparison.
+
+#### Cross-route ranking replay
+
+The historical question “How does the loader decide which database endpoint to use at startup?” reproduced the ranking issue when replayed verbatim with `text`, `code`, and `code_sparse`. The best two hits were unrelated regions from `scheduling.pdf`. The correct `config.py` lines 1–17 ranked third and were therefore absent with one hit but present at the default four. Both code routes alone ranked `config.py` first. BM25 yielded no code match for this wording, leaving CodeRankEmbed as the relevant hit's only vote. This is a limit of ranking with a shared hit budget. The correct route ran in each replay, and a rewritten query can produce a different ranking.
 
 ## 8. Part 5: evaluation and presentation (future)
 

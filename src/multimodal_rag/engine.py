@@ -6,7 +6,8 @@ from .core.storage.assets import AssetStore
 from .core.storage.qdrant import VectorStore
 from .indexing_engine.pipeline import IndexingPipeline, IndexResult, SourceInspection
 from .research_engine.gemini import Gemini
-from .research_engine.models import ResearchLimits, ResearchResult
+from .research_engine.intent import IntentPredictor
+from .research_engine.models import ResearchLimits, ResearchResult, ResearchStrategy
 from .research_engine.pipeline import research
 from .retrieval_engine.models import SearchHit, SearchMode
 from .retrieval_engine.pipeline import RetrievalPipeline
@@ -19,6 +20,7 @@ class RAGEngine:
         self._retrieval = RetrievalPipeline(
             self._indexing._text, self._indexing._code, self._indexing._sparse, self._indexing._visual,
         )
+        self._intent = IntentPredictor(self._indexing._text)
 
     @property
     def assets(self) -> AssetStore:
@@ -65,9 +67,13 @@ class RAGEngine:
             candidate_limit=candidate_limit,
         )
 
-    def research(self, question: str, *, limits: ResearchLimits = ResearchLimits()) -> ResearchResult:
+    def research(
+        self, question: str, *, limits: ResearchLimits = ResearchLimits(), strategy: ResearchStrategy = "gemini",
+    ) -> ResearchResult:
         """Generate cited claims or abstain using a bounded number of searches and Gemini calls."""
+        if strategy not in {"gemini", "adaptive"}:
+            raise ValueError(f"Unknown research strategy: {strategy!r}")
         return research(
             question, retrieval=self._retrieval, assets=self.assets, vectors=self.vectors,
-            client=Gemini(self._settings), limits=limits,
+            client=Gemini(self._settings), limits=limits, strategy=strategy, predictor=self._intent,
         )

@@ -8,6 +8,10 @@ from ..core.models import Source, SourceLocation
 from ..retrieval_engine.models import SearchMode
 from ..retrieval_engine.routes import ROUTE_SPACES, Route
 
+ResearchStrategy = Literal["gemini", "adaptive"]
+QueryComplexity = Literal["direct", "independent", "dependent", "uncertain"]
+EvidenceKind = Literal["general", "document", "code", "visual", "table"]
+
 
 @dataclass(frozen=True)
 class ResearchLimits:
@@ -55,11 +59,39 @@ class Hop:
 
 
 @dataclass(frozen=True)
+class IntentPrediction:
+    routes: tuple[Route, ...]
+    kind: EvidenceKind
+    complexity: QueryComplexity
+    similarity: float
+    route_margin: float
+    complexity_margin: float
+    reason: str
+
+    @property
+    def use_local(self) -> bool:
+        return self.reason == "direct_agreement"
+
+
+@dataclass(frozen=True)
+class ResearchDiagnostics:
+    strategy: ResearchStrategy
+    decision: str
+    prediction: IntentPrediction | None
+    local_seconds: float | None
+    total_seconds: float
+    initial_planning: bool
+    planning_calls: int
+    replan_reason: str | None = None
+
+
+@dataclass(frozen=True)
 class ResearchResult:
     claims: tuple[Claim, ...]
     hops: tuple[Hop, ...]
     calls: int
     reason: str | None = None
+    diagnostics: ResearchDiagnostics | None = None
 
     @property
     def abstained(self) -> bool:
@@ -78,7 +110,7 @@ class ResearchResult:
 class Requirement(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     query: str = Field(min_length=1, max_length=512)
-    kind: Literal["general", "document", "code", "visual", "table"]
+    kind: EvidenceKind
     # Constrain Gemini's schema but retain unexpected names for per-hop validation and diagnostics.
     routes: list[str] = Field(json_schema_extra={"items": {"type": "string", "enum": list(ROUTE_SPACES)}})
 
