@@ -1,0 +1,22 @@
+services:
+  app:
+    image: multimodal-rag-demo:local
+    build:
+      target: streamlit
+    depends_on:
+      - qdrant
+    ports:
+      - "127.0.0.1:8501:8501"
+    command:
+      - python
+      - -m
+      - streamlit
+      - run
+      - ui/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --server.fileWatcherType=none
+      - --client.showErrorDetails=none
+      - --client.toolbarMode=viewer
+      - --browser.gatherUsageStats=false

@@ -42,7 +42,7 @@ class SourceInspection:
 
 
 class IndexingPipeline:
-    def __init__(self, settings: Settings | None = None):
+    def __init__(self, settings: Settings | None = None, *, share_encoders: "IndexingPipeline | None" = None):
         settings = settings if settings is not None else Settings.load()
         if not re.fullmatch(r"[A-Za-z0-9_-]+", settings.namespace):
             raise ValueError("Index namespace must use letters, digits, hyphens or underscores")
@@ -52,10 +52,10 @@ class IndexingPipeline:
             raise ValueError("Index storage directory cannot be a symbolic link")
         self.assets = AssetStore(index_root)
         self.vectors = VectorStore(settings.qdrant_url, f"{settings.namespace}_index")
-        self._text = TextEncoder()
-        self._code = CodeEncoder()
-        self._sparse = SparseEncoder()
-        self._visual = VisualEncoder()
+        self._text = TextEncoder() if share_encoders is None else share_encoders._text
+        self._code = CodeEncoder() if share_encoders is None else share_encoders._code
+        self._sparse = SparseEncoder() if share_encoders is None else share_encoders._sparse
+        self._visual = VisualEncoder() if share_encoders is None else share_encoders._visual
 
     def index(self, path: str | Path, *, ignore: tuple[str, ...] = (), ocr: bool = False) -> IndexResult:
         """Index a file or directory without removing missing sources."""

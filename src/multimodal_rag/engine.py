@@ -1,4 +1,7 @@
 """Public SDK entry point."""
+from collections.abc import Collection
+from copy import copy
+from dataclasses import replace
 from pathlib import Path
 
 from .core.config import Settings
@@ -21,6 +24,16 @@ class RAGEngine:
             self._indexing._text, self._indexing._code, self._indexing._sparse, self._indexing._visual,
         )
         self._intent = IntentPredictor(self._indexing._text)
+
+    def with_namespace(self, namespace: str) -> "RAGEngine":
+        """Open an independent index using this engine's encoder instances and configuration.
+
+        Serialize operations between engines that share encoders.
+        """
+        engine = copy(self)
+        engine._settings = replace(self._settings, namespace=namespace)
+        engine._indexing = IndexingPipeline(engine._settings, share_encoders=self._indexing)
+        return engine
 
     @property
     def assets(self) -> AssetStore:
@@ -60,20 +73,23 @@ class RAGEngine:
 
     def search(
         self, query: str, *, mode: SearchMode = "auto", limit: int = 10, candidate_limit: int = 30,
+        source_ids: Collection[str] | None = None,
     ) -> list[SearchHit]:
-        """Retrieve ranked evidence from the committed index."""
+        """Retrieve ranked evidence from the committed index or the selected source IDs."""
         return self._retrieval.search(
             query, assets=self.assets, vectors=self.vectors, mode=mode, limit=limit,
-            candidate_limit=candidate_limit,
+            candidate_limit=candidate_limit, source_ids=source_ids,
         )
 
     def research(
         self, question: str, *, limits: ResearchLimits = ResearchLimits(), strategy: ResearchStrategy = "gemini",
+        source_ids: Collection[str] | None = None,
     ) -> ResearchResult:
-        """Generate cited claims or abstain using a bounded number of searches and Gemini calls."""
+        """Generate cited claims or abstain, optionally limiting every hop to selected source IDs."""
         if strategy not in {"gemini", "adaptive"}:
             raise ValueError(f"Unknown research strategy: {strategy!r}")
         return research(
             question, retrieval=self._retrieval, assets=self.assets, vectors=self.vectors,
             client=Gemini(self._settings), limits=limits, strategy=strategy, predictor=self._intent,
+            source_ids=source_ids,
         )

@@ -1,5 +1,6 @@
 """Research budgets, source-resolving results and structured model responses."""
 from dataclasses import dataclass
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -46,6 +47,23 @@ class Citation:
 class Claim:
     text: str
     citations: tuple[Citation, ...]
+
+
+def attach_citations(text: str, markers: str) -> str:
+    """Place citations within the Markdown block without disrupting its structure."""
+    text = text.rstrip()
+    block = re.search(r"\n[ \t]*\n(?=[ \t]*(?:\||```|~~~))", text)
+    if block:
+        return text[:block.start()].rstrip() + " " + markers + text[block.start():]
+    if re.match(r"[^\n]*\|[^\n]*\n[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\||\n)", text):
+        header, _, rows = text.partition("\n")
+        header = header.rstrip()
+        if header.endswith("|"):
+            return f"{header[:-1].rstrip()} {markers} |\n{rows}"
+        return f"{header} {markers}\n{rows}"
+    if text.startswith(("```", "~~~")):
+        return f"Sources {markers}\n\n{text}"
+    return f"{text} {markers}"
 
 
 @dataclass(frozen=True)
@@ -101,8 +119,8 @@ class ResearchResult:
     def answer(self) -> str:
         if self.abstained:
             return "Insufficient evidence."
-        return "\n".join(
-            f"{claim.text} " + " ".join(f"[{c.ref}]" for c in claim.citations)
+        return "\n\n".join(
+            attach_citations(claim.text, " ".join(f"[{c.ref}]" for c in claim.citations))
             for claim in self.claims
         )
 

@@ -1,6 +1,8 @@
 """Search the committed index and assemble source-resolving evidence."""
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import replace
 from functools import cache
+from pathlib import PurePosixPath
 import re
 
 from ..core.embeddings.code import CodeEncoder
@@ -49,6 +51,35 @@ def routes_for(query: str, mode: SearchMode) -> tuple[Route, ...]:
 
 def indexed_entries(assets: AssetStore) -> dict[str, ManifestEntry]:
     return {key: entry for key, entry in Manifest(assets).entries.items() if entry.status == "indexed"}
+
+
+def restrict_sources(entries: dict[str, ManifestEntry], source_ids: Collection[str] | None) -> dict[str, ManifestEntry]:
+    if source_ids is None:
+        return entries
+    return {key: entries[key] for key in source_ids if key in entries}
+
+
+def named_sources(query: str, entries: dict[str, ManifestEntry]) -> tuple[str, dict[str, ManifestEntry]]:
+    """Resolve exact indexed paths and unambiguous basenames in the query."""
+    aliases: dict[str, set[str]] = {}
+    for key, entry in entries.items():
+        path = entry.source.path.casefold()
+        for name in {path, PurePosixPath(path).name}:
+            aliases.setdefault(name, set()).add(key)
+
+    matches: dict[str, ManifestEntry] = {}
+    content_query = query.replace("\\", "/")
+    for name, keys in aliases.items():
+        if len(keys) != 1:
+            continue
+        pattern = rf"(?<![\w./-]){re.escape(name)}(?![\w/-]|\.\w)"
+        if re.search(pattern, content_query, re.IGNORECASE):
+            key = next(iter(keys))
+            matches[key] = entries[key]
+            content_query = re.sub(pattern, " ", content_query, flags=re.IGNORECASE)
+    if matches and query_terms(content_query):
+        return " ".join(content_query.split()), matches
+    return query, matches
 
 
 def _supports(entry: ManifestEntry, route: Route) -> bool:
@@ -109,15 +140,19 @@ class RetrievalPipeline:
         mode: SearchMode = "auto",
         limit: int = 10,
         candidate_limit: int = 30,
+        source_ids: Collection[str] | None = None,
     ) -> list[SearchHit]:
+        entries = restrict_sources(indexed_entries(assets), source_ids)
+        content_query, named = named_sources(query, entries)
         return self.search_routes(
-            query, routes_for(query, mode), entries=indexed_entries(assets), assets=assets, vectors=vectors,
+            content_query, routes_for(query, mode), entries=named or entries, assets=assets, vectors=vectors,
             rerank=mode in {"auto", "hybrid"}, limit=limit, candidate_limit=candidate_limit,
         )
 
     def search_routes(
         self, query: str, routes: tuple[Route, ...], *, entries: dict[str, ManifestEntry],
         assets: AssetStore, vectors: VectorStore, rerank: bool, limit: int, candidate_limit: int = 30,
+        include_following_regions: bool = False,
     ) -> list[SearchHit]:
         """Run exact routes against the committed sources used for route validation."""
         query = query.strip()
@@ -147,6 +182,7 @@ class RetrievalPipeline:
             return self._encode[space](query)
 
         groups: dict[str, dict[Route, RouteMatch]] = {}
+        matched_regions: dict[str, list[Evidence]] = {}
         for route in routes:
             collection_space = ROUTE_SPACES[route]
             query_space = _QUERY_SPACES.get(route, collection_space)
@@ -166,6 +202,8 @@ class RetrievalPipeline:
                 evidence = read(path)
                 key = _page_id(evidence, entry) or evidence.id
                 groups.setdefault(key, {}).setdefault(route, RouteMatch(evidence, rank, row.score))
+                if key != evidence.id:
+                    matched_regions.setdefault(key, []).append(evidence)
 
         terms = query_terms(query)
         results = []
@@ -173,10 +211,26 @@ class RetrievalPipeline:
             entry = entries[next(iter(matches.values())).evidence.source_id]
             anchor = read(entry.evidence[key])
             page = anchor if anchor.kind == "page" else None
-            regions = regions_by_page(entry.source.id).get(key, []) if page and "visual" in matches else []
+            if page and "visual" in matches:
+                regions = regions_by_page(entry.source.id).get(key, [])
+            else:
+                regions = matched_regions.get(key, [])
             selected, coverage = _select_evidence(matches, page, regions, terms)
             fused = reciprocal_rank_fusion(matches.values())
             reranked = fused * (1 + 0.25 * coverage) if rerank else fused
             results.append(SearchHit(selected, entry.source, page, matches, fused, reranked, coverage))
 
-        return sorted(results, key=lambda hit: (-hit.rerank_score, -hit.fusion_score, hit.evidence.id))[:limit]
+        ranked = sorted(results, key=lambda hit: (-hit.rerank_score, -hit.fusion_score, hit.evidence.id))[:limit]
+        if not include_following_regions:
+            return ranked
+        for index, hit in enumerate(ranked):
+            if not hit.page or hit.evidence.kind != "text":
+                continue
+            regions = regions_by_page(hit.source.id).get(hit.page.id, ())
+            for position, item in enumerate(regions):
+                if item.id == hit.evidence.id:
+                    following = tuple(region for region in regions[position + 1:position + 3]
+                                      if region.kind == "text")
+                    ranked[index] = replace(hit, following_regions=following)
+                    break
+        return ranked

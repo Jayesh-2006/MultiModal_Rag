@@ -1,0 +1,2423 @@
+{
+  "mixed": {
+    "index": {
+      "seconds": 46.62132801199999,
+      "new": 8,
+      "skipped": 0,
+      "failures": {},
+      "stats": {
+        "indexed": 8,
+        "pending": 0,
+        "removing": 0,
+        "evidence": 12
+      },
+      "evidence_kinds": {
+        "image": 2,
+        "text": 5,
+        "code": 3,
+        "page": 1,
+        "table": 1
+      },
+      "points": {
+        "part5_mixed_v1_index_text_evidence": 6,
+        "part5_mixed_v1_index_code_evidence": 3,
+        "part5_mixed_v1_index_visual_evidence": 3
+      },
+      "gpu": "NVIDIA GeForce RTX 2050",
+      "torch": "2.7.1+cu126",
+      "gpu_peak": {
+        "allocated_mib": 2889.3,
+        "reserved_mib": 3766.0
+      },
+      "filesystem_bytes": 130863,
+      "profiles": {
+        "visual": {
+          "model": "vidore/colSmol-500M",
+          "revision": "0aaa9726104ce485884c7b8faa8a58a72d5fdbe7",
+          "space": "visual",
+          "dimensions": 128,
+          "config": {
+            "dtype": "float16",
+            "processor": "colpali-engine-0.3.13",
+            "attention": "eager",
+            "query_prefix": "Query: ",
+            "query_augmentation": 10,
+            "query_trailing_newline": true,
+            "image_prompt": "<|im_start|>User: Describe the image.<image><end_of_utterance>"
+          }
+        },
+        "text": {
+          "model": "BAAI/bge-small-en-v1.5",
+          "revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+          "space": "text",
+          "dimensions": 384,
+          "config": {
+            "normalized": true,
+            "query_prefix": "Represent this sentence for searching relevant passages: ",
+            "max_tokens": 512
+          }
+        },
+        "sparse": {
+          "model": "Qdrant/bm25",
+          "revision": "22b8d2af71a76161e18dd432d2cee0eefa66e412",
+          "space": "sparse",
+          "dimensions": 0,
+          "config": {
+            "idf": "qdrant",
+            "implementation": "fastembed-0.7.4"
+          }
+        },
+        "code": {
+          "model": "nomic-ai/CodeRankEmbed",
+          "revision": "3c4b60807d71f79b43f3c4363786d9493691f8b1",
+          "space": "code",
+          "dimensions": 768,
+          "config": {
+            "normalized": true,
+            "query_prefix": "Represent this query for searching relevant code: ",
+            "max_tokens": 8192
+          }
+        }
+      }
+    },
+    "retrieval": {
+      "bm25": {
+        "recall@1": 0.2777777777777778,
+        "recall@4": 0.42592592592592593,
+        "recall@5": 0.42592592592592593,
+        "recall@10": 0.42592592592592593,
+        "mrr@10": 0.4444444444444444,
+        "ndcg@10": 0.4092149686889341,
+        "queries": 10,
+        "scored": 9,
+        "errors": 0,
+        "median_ms": 409.81346499998494
+      },
+      "dense-text": {
+        "recall@1": 0.3333333333333333,
+        "recall@4": 0.42592592592592593,
+        "recall@5": 0.42592592592592593,
+        "recall@10": 0.42592592592592593,
+        "mrr@10": 0.5,
+        "ndcg@10": 0.4343587893034804,
+        "queries": 10,
+        "scored": 9,
+        "errors": 0,
+        "median_ms": 882.7740799999901
+      },
+      "visual": {
+        "recall@1": 0.42592592592592593,
+        "recall@4": 0.5185185185185185,
+        "recall@5": 0.5185185185185185,
+        "recall@10": 0.5185185185185185,
+        "mrr@10": 0.5555555555555556,
+        "ndcg@10": 0.529484515220958,
+        "queries": 10,
+        "scored": 9,
+        "errors": 0,
+        "median_ms": 895.5770364999864
+      },
+      "text-only": {
+        "recall@1": 0.3333333333333333,
+        "recall@4": 0.42592592592592593,
+        "recall@5": 0.42592592592592593,
+        "recall@10": 0.42592592592592593,
+        "mrr@10": 0.5,
+        "ndcg@10": 0.4343587893034804,
+        "queries": 10,
+        "scored": 9,
+        "errors": 0,
+        "median_ms": 913.1992464999996
+      },
+      "hybrid": {
+        "recall@1": 0.48148148148148145,
+        "recall@4": 0.7962962962962963,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.7537037037037037,
+        "ndcg@10": 0.7800891262114829,
+        "queries": 10,
+        "scored": 9,
+        "errors": 0,
+        "median_ms": 1505.9713764999856
+      },
+      "dense-code": {
+        "recall@1": 0.25925925925925924,
+        "recall@4": 0.25925925925925924,
+        "recall@5": 0.25925925925925924,
+        "recall@10": 0.25925925925925924,
+        "mrr@10": 0.3333333333333333,
+        "ndcg@10": 0.2743643028914174,
+        "queries": 10,
+        "scored": 9,
+        "errors": 0,
+        "median_ms": 461.88044100000525
+      },
+      "code-bm25": {
+        "recall@1": 0.1111111111111111,
+        "recall@4": 0.1111111111111111,
+        "recall@5": 0.1111111111111111,
+        "recall@10": 0.1111111111111111,
+        "mrr@10": 0.1111111111111111,
+        "ndcg@10": 0.1111111111111111,
+        "queries": 10,
+        "scored": 9,
+        "errors": 0,
+        "median_ms": 134.90474299999278
+      },
+      "code-only": {
+        "recall@1": 0.25925925925925924,
+        "recall@4": 0.25925925925925924,
+        "recall@5": 0.25925925925925924,
+        "recall@10": 0.25925925925925924,
+        "mrr@10": 0.3333333333333333,
+        "ndcg@10": 0.2743643028914174,
+        "queries": 10,
+        "scored": 9,
+        "errors": 0,
+        "median_ms": 479.201651999972
+      },
+      "no-visual": {
+        "recall@1": 0.4444444444444444,
+        "recall@4": 0.6851851851851852,
+        "recall@5": 0.6851851851851852,
+        "recall@10": 0.6851851851851852,
+        "mrr@10": 0.6666666666666666,
+        "ndcg@10": 0.6380295782003699,
+        "queries": 10,
+        "scored": 9,
+        "errors": 0,
+        "median_ms": 1214.3025885000043
+      }
+    },
+    "cold_hybrid": {
+      "seconds": 23.246455908999963,
+      "gpu_peak": {
+        "allocated_mib": 980.0,
+        "reserved_mib": 1018.0
+      }
+    },
+    "warm_gpu_peak": {
+      "allocated_mib": 925.2,
+      "reserved_mib": 1018.0
+    },
+    "full_hybrid_four_engine_hits": 0.6851851851851852,
+    "query_relevant_ranks": {
+      "doc": {
+        "bm25": {
+          "handbook.md": 1
+        },
+        "dense-text": {
+          "handbook.md": 1
+        },
+        "visual": {
+          "handbook.md": null
+        },
+        "text-only": {
+          "handbook.md": 1
+        },
+        "hybrid": {
+          "handbook.md": 1
+        },
+        "dense-code": {
+          "handbook.md": null
+        },
+        "code-bm25": {
+          "handbook.md": null
+        },
+        "code-only": {
+          "handbook.md": null
+        },
+        "no-visual": {
+          "handbook.md": 1
+        }
+      },
+      "chart": {
+        "bm25": {
+          "anomalies.png": null
+        },
+        "dense-text": {
+          "anomalies.png": null
+        },
+        "visual": {
+          "anomalies.png": 1
+        },
+        "text-only": {
+          "anomalies.png": null
+        },
+        "hybrid": {
+          "anomalies.png": 4
+        },
+        "dense-code": {
+          "anomalies.png": null
+        },
+        "code-bm25": {
+          "anomalies.png": null
+        },
+        "code-only": {
+          "anomalies.png": null
+        },
+        "no-visual": {
+          "anomalies.png": null
+        }
+      },
+      "layout": {
+        "bm25": {
+          "wiring.png": null
+        },
+        "dense-text": {
+          "wiring.png": null
+        },
+        "visual": {
+          "wiring.png": 1
+        },
+        "text-only": {
+          "wiring.png": null
+        },
+        "hybrid": {
+          "wiring.png": 5
+        },
+        "dense-code": {
+          "wiring.png": null
+        },
+        "code-bm25": {
+          "wiring.png": null
+        },
+        "code-only": {
+          "wiring.png": null
+        },
+        "no-visual": {
+          "wiring.png": null
+        }
+      },
+      "table": {
+        "bm25": {
+          "capacity.pdf#1": 1
+        },
+        "dense-text": {
+          "capacity.pdf#1": 1
+        },
+        "visual": {
+          "capacity.pdf#1": 1
+        },
+        "text-only": {
+          "capacity.pdf#1": 1
+        },
+        "hybrid": {
+          "capacity.pdf#1": 1
+        },
+        "dense-code": {
+          "capacity.pdf#1": null
+        },
+        "code-bm25": {
+          "capacity.pdf#1": null
+        },
+        "code-only": {
+          "capacity.pdf#1": null
+        },
+        "no-visual": {
+          "capacity.pdf#1": 1
+        }
+      },
+      "code": {
+        "bm25": {
+          "relay.py": null
+        },
+        "dense-text": {
+          "relay.py": null
+        },
+        "visual": {
+          "relay.py": null
+        },
+        "text-only": {
+          "relay.py": null
+        },
+        "hybrid": {
+          "relay.py": 3
+        },
+        "dense-code": {
+          "relay.py": 1
+        },
+        "code-bm25": {
+          "relay.py": null
+        },
+        "code-only": {
+          "relay.py": 1
+        },
+        "no-visual": {
+          "relay.py": 2
+        }
+      },
+      "identifier": {
+        "bm25": {
+          "relay.py": null
+        },
+        "dense-text": {
+          "relay.py": null
+        },
+        "visual": {
+          "relay.py": null
+        },
+        "text-only": {
+          "relay.py": null
+        },
+        "hybrid": {
+          "relay.py": 1
+        },
+        "dense-code": {
+          "relay.py": 1
+        },
+        "code-bm25": {
+          "relay.py": 1
+        },
+        "code-only": {
+          "relay.py": 1
+        },
+        "no-visual": {
+          "relay.py": 1
+        }
+      },
+      "cross": {
+        "bm25": {
+          "wiring.png": null,
+          "capacity.pdf#1": 2,
+          "relay.py": null
+        },
+        "dense-text": {
+          "wiring.png": null,
+          "capacity.pdf#1": 2,
+          "relay.py": null
+        },
+        "visual": {
+          "wiring.png": 1,
+          "capacity.pdf#1": 2,
+          "relay.py": null
+        },
+        "text-only": {
+          "wiring.png": null,
+          "capacity.pdf#1": 2,
+          "relay.py": null
+        },
+        "hybrid": {
+          "wiring.png": 5,
+          "capacity.pdf#1": 1,
+          "relay.py": 4
+        },
+        "dense-code": {
+          "wiring.png": null,
+          "capacity.pdf#1": null,
+          "relay.py": 1
+        },
+        "code-bm25": {
+          "wiring.png": null,
+          "capacity.pdf#1": null,
+          "relay.py": null
+        },
+        "code-only": {
+          "wiring.png": null,
+          "capacity.pdf#1": null,
+          "relay.py": 1
+        },
+        "no-visual": {
+          "wiring.png": null,
+          "capacity.pdf#1": 2,
+          "relay.py": 4
+        }
+      },
+      "independent": {
+        "bm25": {
+          "handbook.md": 1,
+          "audit.md": 2
+        },
+        "dense-text": {
+          "handbook.md": 2,
+          "audit.md": 1
+        },
+        "visual": {
+          "handbook.md": null,
+          "audit.md": null
+        },
+        "text-only": {
+          "handbook.md": 2,
+          "audit.md": 1
+        },
+        "hybrid": {
+          "handbook.md": 2,
+          "audit.md": 1
+        },
+        "dense-code": {
+          "handbook.md": null,
+          "audit.md": null
+        },
+        "code-bm25": {
+          "handbook.md": null,
+          "audit.md": null
+        },
+        "code-only": {
+          "handbook.md": null,
+          "audit.md": null
+        },
+        "no-visual": {
+          "handbook.md": 2,
+          "audit.md": 1
+        }
+      },
+      "dependent": {
+        "bm25": {
+          "wiring.png": null,
+          "capacity.pdf#1": 2
+        },
+        "dense-text": {
+          "wiring.png": null,
+          "capacity.pdf#1": 1
+        },
+        "visual": {
+          "wiring.png": 1,
+          "capacity.pdf#1": 2
+        },
+        "text-only": {
+          "wiring.png": null,
+          "capacity.pdf#1": 1
+        },
+        "hybrid": {
+          "wiring.png": 5,
+          "capacity.pdf#1": 1
+        },
+        "dense-code": {
+          "wiring.png": null,
+          "capacity.pdf#1": null
+        },
+        "code-bm25": {
+          "wiring.png": null,
+          "capacity.pdf#1": null
+        },
+        "code-only": {
+          "wiring.png": null,
+          "capacity.pdf#1": null
+        },
+        "no-visual": {
+          "wiring.png": null,
+          "capacity.pdf#1": 1
+        }
+      }
+    }
+  },
+  "arxiv": {
+    "index": {
+      "seconds": 175.468552725,
+      "new": 1,
+      "skipped": 0,
+      "failures": {},
+      "stats": {
+        "indexed": 1,
+        "pending": 0,
+        "removing": 0,
+        "evidence": 64
+      },
+      "evidence_kinds": {
+        "page": 24,
+        "text": 22,
+        "figure": 18
+      },
+      "points": {
+        "part5_arxiv_v1_index_text_evidence": 22,
+        "part5_arxiv_v1_index_visual_evidence": 24
+      },
+      "gpu": "NVIDIA GeForce RTX 2050",
+      "torch": "2.7.1+cu126",
+      "gpu_peak": {
+        "allocated_mib": 2889.3,
+        "reserved_mib": 3766.0
+      },
+      "filesystem_bytes": 13235388,
+      "profiles": {
+        "text": {
+          "model": "BAAI/bge-small-en-v1.5",
+          "revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+          "space": "text",
+          "dimensions": 384,
+          "config": {
+            "normalized": true,
+            "query_prefix": "Represent this sentence for searching relevant passages: ",
+            "max_tokens": 512
+          }
+        },
+        "sparse": {
+          "model": "Qdrant/bm25",
+          "revision": "22b8d2af71a76161e18dd432d2cee0eefa66e412",
+          "space": "sparse",
+          "dimensions": 0,
+          "config": {
+            "idf": "qdrant",
+            "implementation": "fastembed-0.7.4"
+          }
+        },
+        "visual": {
+          "model": "vidore/colSmol-500M",
+          "revision": "0aaa9726104ce485884c7b8faa8a58a72d5fdbe7",
+          "space": "visual",
+          "dimensions": 128,
+          "config": {
+            "dtype": "float16",
+            "processor": "colpali-engine-0.3.13",
+            "attention": "eager",
+            "query_prefix": "Query: ",
+            "query_augmentation": 10,
+            "query_trailing_newline": true,
+            "image_prompt": "<|im_start|>User: Describe the image.<image><end_of_utterance>"
+          }
+        }
+      }
+    },
+    "retrieval": {
+      "bm25": {
+        "recall@1": 0.5833333333333334,
+        "recall@4": 0.7083333333333334,
+        "recall@5": 0.7083333333333334,
+        "recall@10": 0.7083333333333334,
+        "mrr@10": 0.6319444444444444,
+        "ndcg@10": 0.6512887397321441,
+        "queries": 24,
+        "scored": 24,
+        "errors": 0,
+        "median_ms": 523.9944290000835
+      },
+      "dense-text": {
+        "recall@1": 0.5416666666666666,
+        "recall@4": 0.7083333333333334,
+        "recall@5": 0.75,
+        "recall@10": 0.7916666666666666,
+        "mrr@10": 0.6333333333333333,
+        "ndcg@10": 0.672327052294039,
+        "queries": 24,
+        "scored": 24,
+        "errors": 0,
+        "median_ms": 3821.7302909999944
+      },
+      "visual": {
+        "recall@1": 0.9166666666666666,
+        "recall@4": 0.9583333333333334,
+        "recall@5": 0.9583333333333334,
+        "recall@10": 0.9583333333333334,
+        "mrr@10": 0.9305555555555556,
+        "ndcg@10": 0.9375,
+        "queries": 24,
+        "scored": 24,
+        "errors": 0,
+        "median_ms": 5999.340337499916
+      },
+      "text-only": {
+        "recall@1": 0.625,
+        "recall@4": 0.75,
+        "recall@5": 0.75,
+        "recall@10": 0.75,
+        "mrr@10": 0.6736111111111112,
+        "ndcg@10": 0.6929554063988107,
+        "queries": 24,
+        "scored": 24,
+        "errors": 0,
+        "median_ms": 4380.867165000041
+      },
+      "hybrid": {
+        "recall@1": 0.625,
+        "recall@4": 0.75,
+        "recall@5": 0.75,
+        "recall@10": 0.7916666666666666,
+        "mrr@10": 0.6851851851851852,
+        "ndcg@10": 0.7109537292836207,
+        "queries": 24,
+        "scored": 24,
+        "errors": 0,
+        "median_ms": 6086.423556499881
+      }
+    },
+    "cold_hybrid": {
+      "seconds": 20.249320916999977,
+      "gpu_peak": {
+        "allocated_mib": 980.0,
+        "reserved_mib": 1018.0
+      }
+    },
+    "warm_gpu_peak": {
+      "allocated_mib": 926.2,
+      "reserved_mib": 1018.0
+    },
+    "query_relevant_ranks": {
+      "arxiv-0": {
+        "bm25": {
+          "figures.pdf#1": 1
+        },
+        "dense-text": {
+          "figures.pdf#1": 1
+        },
+        "visual": {
+          "figures.pdf#1": 1
+        },
+        "text-only": {
+          "figures.pdf#1": 1
+        },
+        "hybrid": {
+          "figures.pdf#1": 1
+        }
+      },
+      "arxiv-1": {
+        "bm25": {
+          "figures.pdf#2": null
+        },
+        "dense-text": {
+          "figures.pdf#2": null
+        },
+        "visual": {
+          "figures.pdf#2": 1
+        },
+        "text-only": {
+          "figures.pdf#2": null
+        },
+        "hybrid": {
+          "figures.pdf#2": null
+        }
+      },
+      "arxiv-2": {
+        "bm25": {
+          "figures.pdf#3": null
+        },
+        "dense-text": {
+          "figures.pdf#3": null
+        },
+        "visual": {
+          "figures.pdf#3": 1
+        },
+        "text-only": {
+          "figures.pdf#3": null
+        },
+        "hybrid": {
+          "figures.pdf#3": null
+        }
+      },
+      "arxiv-3": {
+        "bm25": {
+          "figures.pdf#4": 1
+        },
+        "dense-text": {
+          "figures.pdf#4": 1
+        },
+        "visual": {
+          "figures.pdf#4": 1
+        },
+        "text-only": {
+          "figures.pdf#4": 1
+        },
+        "hybrid": {
+          "figures.pdf#4": 1
+        }
+      },
+      "arxiv-4": {
+        "bm25": {
+          "figures.pdf#5": 2
+        },
+        "dense-text": {
+          "figures.pdf#5": 2
+        },
+        "visual": {
+          "figures.pdf#5": 1
+        },
+        "text-only": {
+          "figures.pdf#5": 2
+        },
+        "hybrid": {
+          "figures.pdf#5": 2
+        }
+      },
+      "arxiv-5": {
+        "bm25": {
+          "figures.pdf#6": null
+        },
+        "dense-text": {
+          "figures.pdf#6": 5
+        },
+        "visual": {
+          "figures.pdf#6": 1
+        },
+        "text-only": {
+          "figures.pdf#6": null
+        },
+        "hybrid": {
+          "figures.pdf#6": 9
+        }
+      },
+      "arxiv-125": {
+        "bm25": {
+          "figures.pdf#7": 1
+        },
+        "dense-text": {
+          "figures.pdf#7": 1
+        },
+        "visual": {
+          "figures.pdf#7": 1
+        },
+        "text-only": {
+          "figures.pdf#7": 1
+        },
+        "hybrid": {
+          "figures.pdf#7": 1
+        }
+      },
+      "arxiv-126": {
+        "bm25": {
+          "figures.pdf#8": 1
+        },
+        "dense-text": {
+          "figures.pdf#8": 1
+        },
+        "visual": {
+          "figures.pdf#8": 1
+        },
+        "text-only": {
+          "figures.pdf#8": 1
+        },
+        "hybrid": {
+          "figures.pdf#8": 1
+        }
+      },
+      "arxiv-127": {
+        "bm25": {
+          "figures.pdf#9": 1
+        },
+        "dense-text": {
+          "figures.pdf#9": 2
+        },
+        "visual": {
+          "figures.pdf#9": 1
+        },
+        "text-only": {
+          "figures.pdf#9": 1
+        },
+        "hybrid": {
+          "figures.pdf#9": 1
+        }
+      },
+      "arxiv-128": {
+        "bm25": {
+          "figures.pdf#10": 1
+        },
+        "dense-text": {
+          "figures.pdf#10": 1
+        },
+        "visual": {
+          "figures.pdf#10": 1
+        },
+        "text-only": {
+          "figures.pdf#10": 1
+        },
+        "hybrid": {
+          "figures.pdf#10": 1
+        }
+      },
+      "arxiv-129": {
+        "bm25": {
+          "figures.pdf#11": null
+        },
+        "dense-text": {
+          "figures.pdf#11": null
+        },
+        "visual": {
+          "figures.pdf#11": null
+        },
+        "text-only": {
+          "figures.pdf#11": null
+        },
+        "hybrid": {
+          "figures.pdf#11": null
+        }
+      },
+      "arxiv-130": {
+        "bm25": {
+          "figures.pdf#12": null
+        },
+        "dense-text": {
+          "figures.pdf#12": null
+        },
+        "visual": {
+          "figures.pdf#12": 1
+        },
+        "text-only": {
+          "figures.pdf#12": null
+        },
+        "hybrid": {
+          "figures.pdf#12": null
+        }
+      },
+      "arxiv-250": {
+        "bm25": {
+          "figures.pdf#13": 1
+        },
+        "dense-text": {
+          "figures.pdf#13": 1
+        },
+        "visual": {
+          "figures.pdf#13": 1
+        },
+        "text-only": {
+          "figures.pdf#13": 1
+        },
+        "hybrid": {
+          "figures.pdf#13": 1
+        }
+      },
+      "arxiv-251": {
+        "bm25": {
+          "figures.pdf#14": 1
+        },
+        "dense-text": {
+          "figures.pdf#14": 1
+        },
+        "visual": {
+          "figures.pdf#14": 1
+        },
+        "text-only": {
+          "figures.pdf#14": 1
+        },
+        "hybrid": {
+          "figures.pdf#14": 1
+        }
+      },
+      "arxiv-252": {
+        "bm25": {
+          "figures.pdf#15": 3
+        },
+        "dense-text": {
+          "figures.pdf#15": 6
+        },
+        "visual": {
+          "figures.pdf#15": 1
+        },
+        "text-only": {
+          "figures.pdf#15": 3
+        },
+        "hybrid": {
+          "figures.pdf#15": 3
+        }
+      },
+      "arxiv-253": {
+        "bm25": {
+          "figures.pdf#16": 1
+        },
+        "dense-text": {
+          "figures.pdf#16": 2
+        },
+        "visual": {
+          "figures.pdf#16": 1
+        },
+        "text-only": {
+          "figures.pdf#16": 1
+        },
+        "hybrid": {
+          "figures.pdf#16": 1
+        }
+      },
+      "arxiv-254": {
+        "bm25": {
+          "figures.pdf#17": 1
+        },
+        "dense-text": {
+          "figures.pdf#17": 1
+        },
+        "visual": {
+          "figures.pdf#17": 1
+        },
+        "text-only": {
+          "figures.pdf#17": 1
+        },
+        "hybrid": {
+          "figures.pdf#17": 1
+        }
+      },
+      "arxiv-255": {
+        "bm25": {
+          "figures.pdf#18": 1
+        },
+        "dense-text": {
+          "figures.pdf#18": 1
+        },
+        "visual": {
+          "figures.pdf#18": 1
+        },
+        "text-only": {
+          "figures.pdf#18": 1
+        },
+        "hybrid": {
+          "figures.pdf#18": 1
+        }
+      },
+      "arxiv-375": {
+        "bm25": {
+          "figures.pdf#19": null
+        },
+        "dense-text": {
+          "figures.pdf#19": 3
+        },
+        "visual": {
+          "figures.pdf#19": 3
+        },
+        "text-only": {
+          "figures.pdf#19": 3
+        },
+        "hybrid": {
+          "figures.pdf#19": 2
+        }
+      },
+      "arxiv-376": {
+        "bm25": {
+          "figures.pdf#20": 3
+        },
+        "dense-text": {
+          "figures.pdf#20": 1
+        },
+        "visual": {
+          "figures.pdf#20": 1
+        },
+        "text-only": {
+          "figures.pdf#20": 1
+        },
+        "hybrid": {
+          "figures.pdf#20": 1
+        }
+      },
+      "arxiv-377": {
+        "bm25": {
+          "figures.pdf#21": null
+        },
+        "dense-text": {
+          "figures.pdf#21": null
+        },
+        "visual": {
+          "figures.pdf#21": 1
+        },
+        "text-only": {
+          "figures.pdf#21": null
+        },
+        "hybrid": {
+          "figures.pdf#21": null
+        }
+      },
+      "arxiv-378": {
+        "bm25": {
+          "figures.pdf#22": 1
+        },
+        "dense-text": {
+          "figures.pdf#22": 1
+        },
+        "visual": {
+          "figures.pdf#22": 1
+        },
+        "text-only": {
+          "figures.pdf#22": 1
+        },
+        "hybrid": {
+          "figures.pdf#22": 1
+        }
+      },
+      "arxiv-379": {
+        "bm25": {
+          "figures.pdf#23": 1
+        },
+        "dense-text": {
+          "figures.pdf#23": 1
+        },
+        "visual": {
+          "figures.pdf#23": 1
+        },
+        "text-only": {
+          "figures.pdf#23": 1
+        },
+        "hybrid": {
+          "figures.pdf#23": 1
+        }
+      },
+      "arxiv-380": {
+        "bm25": {
+          "figures.pdf#24": 1
+        },
+        "dense-text": {
+          "figures.pdf#24": 1
+        },
+        "visual": {
+          "figures.pdf#24": 1
+        },
+        "text-only": {
+          "figures.pdf#24": 1
+        },
+        "hybrid": {
+          "figures.pdf#24": 1
+        }
+      }
+    },
+    "sample": [
+      {
+        "id": "arxiv-0",
+        "gold": [
+          "figures.pdf#1"
+        ],
+        "original_image": "images/1810.10511_2.jpg",
+        "sha256": "ec4a59a2956ecd3cda18bb67915fc6a38e7a2c942ddf3a6e8bd29df53162cb23"
+      },
+      {
+        "id": "arxiv-1",
+        "gold": [
+          "figures.pdf#2"
+        ],
+        "original_image": "images/1107.3275_2.jpg",
+        "sha256": "68b57b6b778c7012f99177e4037e57354e7cd9e6e2c630a81d094fb3f6c7bbed"
+      },
+      {
+        "id": "arxiv-2",
+        "gold": [
+          "figures.pdf#3"
+        ],
+        "original_image": "images/quant-ph9912091_0.jpg",
+        "sha256": "f2ebb8bb6f1bd2999d5a239dc774c3d1af60acf481e9480f6e8d7940aca93474"
+      },
+      {
+        "id": "arxiv-3",
+        "gold": [
+          "figures.pdf#4"
+        ],
+        "original_image": "images/1808.10438_2.jpg",
+        "sha256": "e3b8e1a884837699498e456c81a01ab2c40b3e78b87b45958ed4ae0c8841538a"
+      },
+      {
+        "id": "arxiv-4",
+        "gold": [
+          "figures.pdf#5"
+        ],
+        "original_image": "images/cond-mat0603861_2.jpg",
+        "sha256": "e0abcf79def1946036821f4ff02fc1c96e2748ddec913aaafcb4543bdc95b314"
+      },
+      {
+        "id": "arxiv-5",
+        "gold": [
+          "figures.pdf#6"
+        ],
+        "original_image": "images/1406.7679_1.jpg",
+        "sha256": "a6f46f2bc3f3c8523fe301d5c8dc651bd9b5bb5fda7b8edc7d7f7f81036090bc"
+      },
+      {
+        "id": "arxiv-125",
+        "gold": [
+          "figures.pdf#7"
+        ],
+        "original_image": "images/2303.00728_0.jpg",
+        "sha256": "a9f676e3bbf0817cf9741aba340a8ea4b438f66f327d430289992d9ec8c481c1"
+      },
+      {
+        "id": "arxiv-126",
+        "gold": [
+          "figures.pdf#8"
+        ],
+        "original_image": "images/2206.03476_3.jpg",
+        "sha256": "8db17ca026d75f21129c59fb6bada1dd2d77e5bfb76c7a8a2cec8d07d1d9d424"
+      },
+      {
+        "id": "arxiv-127",
+        "gold": [
+          "figures.pdf#9"
+        ],
+        "original_image": "images/2302.05709_0.jpg",
+        "sha256": "41a00298476c384705fcb1d48097a5abfc550c922ceaf3a7e8a4765f001fdb5e"
+      },
+      {
+        "id": "arxiv-128",
+        "gold": [
+          "figures.pdf#10"
+        ],
+        "original_image": "images/1010.4799_0.jpg",
+        "sha256": "ee43e57cb9cad05909036982061d74422fb840e12b5d737874a9850d187609e4"
+      },
+      {
+        "id": "arxiv-129",
+        "gold": [
+          "figures.pdf#11"
+        ],
+        "original_image": "images/2204.05984_2.jpg",
+        "sha256": "4272775f177a9311ab96959f267555eae2a2795a83a1e2d473b8472c2dbf01e2"
+      },
+      {
+        "id": "arxiv-130",
+        "gold": [
+          "figures.pdf#12"
+        ],
+        "original_image": "images/2306.04637_0.jpg",
+        "sha256": "94d8d1c654f72ee616c908555e7a04e19c9cd8e53d79db8d8d4f01c87a22838e"
+      },
+      {
+        "id": "arxiv-250",
+        "gold": [
+          "figures.pdf#13"
+        ],
+        "original_image": "images/1408.3143_1.jpg",
+        "sha256": "e836b6942af1010bca4c5edf8684d24290b848dbb16ca07237405435153d78fb"
+      },
+      {
+        "id": "arxiv-251",
+        "gold": [
+          "figures.pdf#14"
+        ],
+        "original_image": "images/1111.6440_1.jpg",
+        "sha256": "a946d6e54c227f99e3134013a3f1c45a3bf7683a3a10670e1769f72432210f84"
+      },
+      {
+        "id": "arxiv-252",
+        "gold": [
+          "figures.pdf#15"
+        ],
+        "original_image": "images/1811.10702_1.jpg",
+        "sha256": "d9c618d019e79cf9c005c24188a9c6f69c82b1a38c7ccf68b6da82a6569c32bd"
+      },
+      {
+        "id": "arxiv-253",
+        "gold": [
+          "figures.pdf#16"
+        ],
+        "original_image": "images/2203.00332_1.jpg",
+        "sha256": "5e8983e046e3a41ccb6199799691bb2750987aef0298fea06752844138a0c60b"
+      },
+      {
+        "id": "arxiv-254",
+        "gold": [
+          "figures.pdf#17"
+        ],
+        "original_image": "images/1005.1436_2.jpg",
+        "sha256": "f9c2047a1d78e5a415eea3da305d4fe41883e34e8f200cf7a391b737e19f73e0"
+      },
+      {
+        "id": "arxiv-255",
+        "gold": [
+          "figures.pdf#18"
+        ],
+        "original_image": "images/2206.09056_3.jpg",
+        "sha256": "fc0338c377cd9c4f73f620ac9360b639f1b7bc551d316b78f19cada7733610fd"
+      },
+      {
+        "id": "arxiv-375",
+        "gold": [
+          "figures.pdf#19"
+        ],
+        "original_image": "images/1709.02443_3.jpg",
+        "sha256": "a929ec95c4c4262d6a02bc5f971e43454542c94ece99e3a09cb628f7962497eb"
+      },
+      {
+        "id": "arxiv-376",
+        "gold": [
+          "figures.pdf#20"
+        ],
+        "original_image": "images/cond-mat9912475_1.jpg",
+        "sha256": "758a7c9ee519955537d808d43b00cb50905af9481439126df736e7e6c170ba4a"
+      },
+      {
+        "id": "arxiv-377",
+        "gold": [
+          "figures.pdf#21"
+        ],
+        "original_image": "images/1807.07584_1.jpg",
+        "sha256": "1e8990f98620e213429650e1c244555b12a9b50f775aa64adf166f45001df806"
+      },
+      {
+        "id": "arxiv-378",
+        "gold": [
+          "figures.pdf#22"
+        ],
+        "original_image": "images/cond-mat0209400_1.jpg",
+        "sha256": "52aae15d3064b0c7c8b1e74cc6551e154c9e13f79a92c276da8bec1902612532"
+      },
+      {
+        "id": "arxiv-379",
+        "gold": [
+          "figures.pdf#23"
+        ],
+        "original_image": "images/2304.02759_2.jpg",
+        "sha256": "42578716458c90d9406e89dd28d3b97d656ddc914edb4334455ea85fc57e519f"
+      },
+      {
+        "id": "arxiv-380",
+        "gold": [
+          "figures.pdf#24"
+        ],
+        "original_image": "images/1009.2634_1.jpg",
+        "sha256": "59d1766398019967a43b84a179261de8d9c2f366d370d3ebbdaa905253795ec3"
+      }
+    ]
+  },
+  "research": {
+    "rules": {
+      "first_pass": {
+        "model": "gemini-3.1-flash-lite",
+        "cases": 10,
+        "completed": 10,
+        "errors": {},
+        "correct_including_failures": 5,
+        "audited": 10,
+        "retrieval_recall": 0.7407407407407407,
+        "supplied_recall": 0.7407407407407407,
+        "cited_recall": 0.4444444444444444,
+        "routes": {
+          "text": 12,
+          "sparse": 8,
+          "code": 3,
+          "code_sparse": 3,
+          "visual": 1
+        },
+        "iterations": 13,
+        "initial_planning": 3,
+        "total_calls": 16,
+        "warm_median_seconds": 2.5333967915000244,
+        "references": 5,
+        "resolved": 5,
+        "packet_location_matches": 5,
+        "manual_location_valid": 5,
+        "manual_relevant_references": 5,
+        "manual_supporting_references": 5,
+        "fully_grounded_emitted_answers": 4,
+        "emitted_answers": 4,
+        "plan_median_seconds": 1.8447622820000333,
+        "draft_median_seconds": 1.3385135409999975
+      },
+      "cases": [
+        {
+          "id": "doc",
+          "answer": "Mira Vale owns the Juniper night dispatch register. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "handbook.md"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": null
+        },
+        {
+          "id": "chart",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": 0.0,
+          "supplied_recall": 0.0,
+          "cited_recall": 0.0,
+          "cited_units": [],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": null
+        },
+        {
+          "id": "layout",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": 0.0,
+          "supplied_recall": 0.0,
+          "cited_recall": 0.0,
+          "cited_units": [],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": null
+        },
+        {
+          "id": "table",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 0.0,
+          "cited_units": [],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": null
+        },
+        {
+          "id": "code",
+          "answer": "The implementation first requests a reserve at a queue depth of 37. [E2]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "relay.py"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse",
+              "code",
+              "code_sparse"
+            ]
+          ],
+          "diagnostics": null
+        },
+        {
+          "id": "identifier",
+          "answer": "The value assigned to FALLBACK_RELAY_THRESHOLD is 37. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "relay.py"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse",
+              "code",
+              "code_sparse"
+            ]
+          ],
+          "diagnostics": null
+        },
+        {
+          "id": "cross",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": 0.6666666666666666,
+          "supplied_recall": 0.6666666666666666,
+          "cited_recall": 0.0,
+          "cited_units": [],
+          "routes": [
+            [
+              "text"
+            ],
+            [
+              "text"
+            ],
+            [
+              "text",
+              "sparse",
+              "code",
+              "code_sparse"
+            ]
+          ],
+          "diagnostics": null
+        },
+        {
+          "id": "independent",
+          "answer": "The dispatcher logs overnight anomalies in the Amber Ledger. [E1]\nThe weekly audit closes every Thursday at 18:00 UTC. [E3]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "handbook.md",
+            "audit.md"
+          ],
+          "routes": [
+            [
+              "text"
+            ]
+          ],
+          "diagnostics": null
+        },
+        {
+          "id": "dependent",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 0.0,
+          "cited_units": [],
+          "routes": [
+            [
+              "visual"
+            ],
+            [
+              "text"
+            ]
+          ],
+          "diagnostics": null
+        },
+        {
+          "id": "absent",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": null,
+          "supplied_recall": null,
+          "cited_recall": null,
+          "cited_units": [],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": null
+        }
+      ]
+    },
+    "gemini": {
+      "first_pass": {
+        "model": "gemini-3.1-flash-lite",
+        "cases": 10,
+        "completed": 7,
+        "errors": {
+          "Gemini gemini-3.1-flash-lite returned HTTP 429": 3
+        },
+        "correct_including_failures": 6,
+        "audited": 7,
+        "retrieval_recall": 0.8888888888888888,
+        "supplied_recall": 0.8888888888888888,
+        "cited_recall": 0.6666666666666666,
+        "routes": {
+          "text": 7,
+          "sparse": 5,
+          "visual": 4,
+          "code": 3,
+          "code_sparse": 2
+        },
+        "iterations": 12,
+        "initial_planning": 10,
+        "total_calls": 21,
+        "warm_median_seconds": 6.438127590000022,
+        "references": 10,
+        "resolved": 10,
+        "packet_location_matches": 10,
+        "manual_location_valid": 10,
+        "manual_relevant_references": 10,
+        "manual_supporting_references": 10,
+        "fully_grounded_emitted_answers": 6,
+        "emitted_answers": 6,
+        "plan_median_seconds": 1.4288371760000018,
+        "draft_median_seconds": 1.9546646319999468
+      },
+      "retry_pass": {
+        "model": "gemini-3.1-flash-lite",
+        "cases": 3,
+        "completed": 3,
+        "errors": {},
+        "correct_including_failures": 2,
+        "audited": 3,
+        "retrieval_recall": 1.0,
+        "supplied_recall": 1.0,
+        "cited_recall": 0.5,
+        "routes": {
+          "text": 5,
+          "sparse": 5,
+          "visual": 1
+        },
+        "iterations": 6,
+        "initial_planning": 3,
+        "total_calls": 9,
+        "warm_median_seconds": 14.517251722000083,
+        "references": 2,
+        "resolved": 2,
+        "packet_location_matches": 2,
+        "manual_location_valid": 2,
+        "manual_relevant_references": 2,
+        "manual_supporting_references": 2,
+        "fully_grounded_emitted_answers": 1,
+        "emitted_answers": 1,
+        "plan_median_seconds": 2.710788728000125,
+        "draft_median_seconds": 3.8896302120000428
+      },
+      "after_retry": {
+        "model": "gemini-3.1-flash-lite",
+        "cases": 10,
+        "completed": 10,
+        "errors": {},
+        "correct_including_failures": 8,
+        "audited": 10,
+        "retrieval_recall": 1.0,
+        "supplied_recall": 1.0,
+        "cited_recall": 0.7777777777777778,
+        "routes": {
+          "text": 11,
+          "sparse": 9,
+          "visual": 4,
+          "code": 3,
+          "code_sparse": 2
+        },
+        "iterations": 16,
+        "initial_planning": 10,
+        "total_calls": 25,
+        "warm_median_seconds": 6.616817631999993,
+        "references": 12,
+        "resolved": 12,
+        "packet_location_matches": 12,
+        "manual_location_valid": 12,
+        "manual_relevant_references": 12,
+        "manual_supporting_references": 12,
+        "fully_grounded_emitted_answers": 7,
+        "emitted_answers": 7,
+        "plan_median_seconds": 1.8952125589999582,
+        "draft_median_seconds": 2.433473448999848
+      },
+      "cases": [
+        {
+          "id": "doc",
+          "answer": "Mira Vale owns the Juniper night dispatch register. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "handbook.md"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 4.303083705999995,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "chart",
+          "answer": "The tallest bar in the night dispatch anomalies chart is recorded on Tuesday. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "anomalies.png"
+          ],
+          "routes": [
+            [
+              "visual"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 6.496127225999999,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "layout",
+          "answer": "In the Juniper reserve wiring diagram, the Oriel relay is the leftmost relay. [E4]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "wiring.png"
+          ],
+          "routes": [
+            [
+              "text",
+              "visual"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 5.336145952999971,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "table",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 0.0,
+          "cited_units": [],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ],
+            [
+              "text",
+              "sparse"
+            ],
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 10.53174610100001,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "code",
+          "answer": "The implementation first requests a reserve when the queue depth reaches 37. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "relay.py"
+          ],
+          "routes": [
+            [
+              "text",
+              "code",
+              "code_sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 6.437888794000003,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "identifier",
+          "answer": "The value assigned to FALLBACK_RELAY_THRESHOLD is 37. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "relay.py"
+          ],
+          "routes": [
+            [
+              "code",
+              "code_sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 3.816625603000034,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "cross",
+          "answer": "The reserve carrier arrow in the Juniper wiring sheet points to the Sable relay. [E1]\nThe Sable relay has a capacity of 72 crates. [E2]\nThe queue threshold defined in relay.py is 37. [E4]\nThe capacity of the Sable relay (72) is greater than the queue threshold (37). [E2] [E4]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "wiring.png",
+            "capacity.pdf#1",
+            "relay.py",
+            "capacity.pdf#1",
+            "relay.py"
+          ],
+          "routes": [
+            [
+              "visual"
+            ],
+            [
+              "code"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 6.736881002000018,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "independent",
+          "answer": "The dispatcher logs overnight anomalies in the Amber Ledger. [E1]\nThe weekly audit closes every Thursday at 18:00 UTC. [E2]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "handbook.md",
+            "audit.md"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 8.80278232600017,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "dependent",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 0.0,
+          "cited_units": [],
+          "routes": [
+            [
+              "visual"
+            ],
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 17.394653127000083,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "absent",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": null,
+          "supplied_recall": null,
+          "cited_recall": null,
+          "cited_units": [],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ],
+            [
+              "text",
+              "sparse"
+            ],
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 14.516936362000024,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        }
+      ]
+    },
+    "adaptive": {
+      "first_pass": {
+        "model": "gemini-3.1-flash-lite",
+        "cases": 10,
+        "completed": 10,
+        "errors": {},
+        "correct_including_failures": 9,
+        "audited": 10,
+        "retrieval_recall": 1.0,
+        "supplied_recall": 1.0,
+        "cited_recall": 0.8888888888888888,
+        "routes": {
+          "text": 9,
+          "sparse": 8,
+          "visual": 4,
+          "code": 3,
+          "code_sparse": 2
+        },
+        "iterations": 14,
+        "initial_planning": 10,
+        "total_calls": 22,
+        "warm_median_seconds": 4.683413422000001,
+        "references": 14,
+        "resolved": 14,
+        "packet_location_matches": 14,
+        "manual_location_valid": 14,
+        "manual_relevant_references": 14,
+        "manual_supporting_references": 14,
+        "fully_grounded_emitted_answers": 8,
+        "emitted_answers": 8,
+        "plan_median_seconds": 1.106670851500013,
+        "draft_median_seconds": 2.0096937280000304,
+        "bypassed_initial_planning": [],
+        "replanned_after_bypass": [],
+        "warm_local_median_seconds": 0.040167604000004076
+      },
+      "cases": [
+        {
+          "id": "doc",
+          "answer": "Mira Vale owns the Juniper night dispatch register. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "handbook.md"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "code",
+                "code_sparse"
+              ],
+              "kind": "code",
+              "complexity": "uncertain",
+              "similarity": 0.5674010575285761,
+              "route_margin": 0.004427309499159926,
+              "complexity_margin": 0.02960120044835768,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.029757238000001962,
+            "total_seconds": 3.5058042969999974,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "chart",
+          "answer": "The bar chart showing night dispatch anomalies has the tallest bar corresponding to Tuesday. [E4]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "anomalies.png"
+          ],
+          "routes": [
+            [
+              "text",
+              "visual"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "text",
+                "visual"
+              ],
+              "kind": "visual",
+              "complexity": "uncertain",
+              "similarity": 0.7111932115433945,
+              "route_margin": 0.233478871091579,
+              "complexity_margin": 0.233478871091579,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.03679798699999992,
+            "total_seconds": 6.036919273000024,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "layout",
+          "answer": "The leftmost relay in the Juniper reserve wiring sheet is Oriel. [E5]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "wiring.png"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse",
+              "visual"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "text",
+                "visual"
+              ],
+              "kind": "visual",
+              "complexity": "uncertain",
+              "similarity": 0.7006119270839194,
+              "route_margin": 0.05964961145121683,
+              "complexity_margin": 0.05964961145121683,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.03347166600002538,
+            "total_seconds": 4.991875099000026,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "table",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 0.0,
+          "cited_units": [],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ],
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "text",
+                "sparse",
+                "code",
+                "code_sparse"
+              ],
+              "kind": "general",
+              "complexity": "uncertain",
+              "similarity": 0.6218976690358242,
+              "route_margin": 0.0023274807419401133,
+              "complexity_margin": 0.0023274807419401133,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.04565876499998467,
+            "total_seconds": 4.788278880000007,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "code",
+          "answer": "The implementation requests a reserve when the queue depth reaches 37. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "relay.py"
+          ],
+          "routes": [
+            [
+              "code",
+              "code_sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "text",
+                "sparse"
+              ],
+              "kind": "document",
+              "complexity": "uncertain",
+              "similarity": 0.6990550527752952,
+              "route_margin": 0.004645384191603097,
+              "complexity_margin": 0.004645384191603097,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.04661465700002054,
+            "total_seconds": 3.6146239130000026,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "identifier",
+          "answer": "The variable FALLBACK_RELAY_THRESHOLD is assigned the value 37. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "relay.py"
+          ],
+          "routes": [
+            [
+              "code",
+              "code_sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "text",
+                "sparse",
+                "code",
+                "code_sparse"
+              ],
+              "kind": "general",
+              "complexity": "uncertain",
+              "similarity": 0.6881681504204651,
+              "route_margin": 0.011944393042759183,
+              "complexity_margin": 0.011944393042759183,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.05779771299995673,
+            "total_seconds": 2.956395767999993,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "cross",
+          "answer": "The reserve carrier arrow in the Juniper wiring sheet points to the Sable relay. [E1]\nThe capacity of the Sable relay is 72 crates. [E2]\nThe queue threshold in relay.py is 37. [E4]\nThe capacity of the Sable relay (72) is at least the queue threshold (37). [E2] [E4]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "wiring.png",
+            "capacity.pdf#1",
+            "relay.py",
+            "capacity.pdf#1",
+            "relay.py"
+          ],
+          "routes": [
+            [
+              "visual"
+            ],
+            [
+              "code"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "text",
+                "sparse"
+              ],
+              "kind": "document",
+              "complexity": "uncertain",
+              "similarity": 0.6382723882149514,
+              "route_margin": 0.0036627332780635458,
+              "complexity_margin": 0.0036627332780635458,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.027402617000007012,
+            "total_seconds": 10.960613314,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "independent",
+          "answer": "The dispatcher logs overnight anomalies in the Amber Ledger. [E1]\nThe weekly audit closes every Thursday at 18:00 UTC. [E2]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "handbook.md",
+            "audit.md"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "text",
+                "sparse",
+                "code",
+                "code_sparse"
+              ],
+              "kind": "general",
+              "complexity": "uncertain",
+              "similarity": 0.658420104736525,
+              "route_margin": 0.034173532379696336,
+              "complexity_margin": 0.034173532379696336,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.07302608300000202,
+            "total_seconds": 3.328276044000006,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "dependent",
+          "answer": "The reserve carrier is identified as Sable by the purple arrow. [E1]\nThe published crate capacity for the Sable relay is 72. [E2]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "wiring.png",
+            "capacity.pdf#1"
+          ],
+          "routes": [
+            [
+              "visual"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "text",
+                "sparse",
+                "visual"
+              ],
+              "kind": "general",
+              "complexity": "uncertain",
+              "similarity": 0.5689356085252033,
+              "route_margin": 0.012573931349184053,
+              "complexity_margin": 0.012573931349184053,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.04353722100000823,
+            "total_seconds": 4.577934922000054,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "absent",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": null,
+          "supplied_recall": null,
+          "cited_recall": null,
+          "cited_units": [],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ],
+            [
+              "text",
+              "sparse"
+            ],
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "adaptive",
+            "decision": "uncertain_complexity",
+            "prediction": {
+              "routes": [
+                "text",
+                "sparse"
+              ],
+              "kind": "document",
+              "complexity": "uncertain",
+              "similarity": 0.5646013779896497,
+              "route_margin": 0.008718689746873953,
+              "complexity_margin": 0.008718689746873953,
+              "reason": "uncertain_complexity"
+            },
+            "local_seconds": 0.018845077000037236,
+            "total_seconds": 7.008921685000018,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        }
+      ]
+    },
+    "single": {
+      "first_pass": {
+        "model": "gemini-3.1-flash-lite",
+        "cases": 3,
+        "completed": 3,
+        "errors": {},
+        "correct_including_failures": 2,
+        "audited": 3,
+        "retrieval_recall": 0.8888888888888888,
+        "supplied_recall": 0.8888888888888888,
+        "cited_recall": 0.6666666666666666,
+        "routes": {
+          "text": 3,
+          "sparse": 3,
+          "code": 1,
+          "code_sparse": 1,
+          "visual": 2
+        },
+        "iterations": 3,
+        "initial_planning": 3,
+        "total_calls": 6,
+        "warm_median_seconds": 4.737712187999932,
+        "references": 4,
+        "resolved": 4,
+        "packet_location_matches": 4,
+        "manual_location_valid": 4,
+        "manual_relevant_references": 4,
+        "manual_supporting_references": 4,
+        "fully_grounded_emitted_answers": 2,
+        "emitted_answers": 2,
+        "plan_median_seconds": 1.3618738679999751,
+        "draft_median_seconds": 1.9121601189999637
+      },
+      "cases": [
+        {
+          "id": "cross",
+          "answer": "Insufficient evidence.",
+          "error": null,
+          "retrieved_recall": 0.6666666666666666,
+          "supplied_recall": 0.6666666666666666,
+          "cited_recall": 0.0,
+          "cited_units": [],
+          "routes": [
+            [
+              "text",
+              "sparse",
+              "code",
+              "code_sparse",
+              "visual"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 4.737379055000019,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "independent",
+          "answer": "The dispatcher logs overnight anomalies in the Amber Ledger. [E2]\nThe weekly audit closes every Thursday at 18:00 UTC. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "handbook.md",
+            "audit.md"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 3.188689833000012,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        },
+        {
+          "id": "dependent",
+          "answer": "The purple arrow in the wiring diagram identifies Sable as the reserve carrier. [E4]\nThe published crate capacity for the Sable relay is 72 crates. [E1]",
+          "error": null,
+          "retrieved_recall": 1.0,
+          "supplied_recall": 1.0,
+          "cited_recall": 1.0,
+          "cited_units": [
+            "wiring.png",
+            "capacity.pdf#1"
+          ],
+          "routes": [
+            [
+              "text",
+              "sparse",
+              "visual"
+            ]
+          ],
+          "diagnostics": {
+            "strategy": "gemini",
+            "decision": "gemini_strategy",
+            "prediction": null,
+            "local_seconds": null,
+            "total_seconds": 6.3707738650000465,
+            "initial_planning": true,
+            "planning_calls": 1,
+            "replan_reason": null
+          }
+        }
+      ]
+    }
+  }
+}

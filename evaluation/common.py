@@ -1,0 +1,43 @@
+"""Shared corpus identity and evidence units for the Part 5 runs."""
+from dataclasses import replace
+import json
+from pathlib import Path
+
+from multimodal_rag import RAGEngine
+from multimodal_rag.core.config import Settings
+
+from prepare import ROOT
+
+
+def load_run(dataset):
+    if dataset not in {"mixed", "arxiv"}:
+        raise ValueError(f"Unknown dataset: {dataset}")
+    root = ROOT / dataset
+    query_path = Path("evaluation/mixed_queries.json") if dataset == "mixed" else root / "queries.json"
+    queries = json.loads(query_path.read_text(encoding="utf-8"))
+    engine = RAGEngine(replace(Settings.load(), data_root=str(ROOT), namespace=f"part5_{dataset}_v1"))
+    return root, queries, engine
+
+
+def unit(source, evidence):
+    name = Path(source.path).name
+    if source.kind == ".pdf":
+        page = next((location.page for location in evidence.locations if location.page is not None), None)
+        if page is None:
+            return None
+        return f"{name}#{page}"
+    return name
+
+
+def hit_row(hit):
+    return {
+        "unit": unit(hit.source, hit.page or hit.evidence),
+        "id": hit.evidence.id,
+        "kind": hit.evidence.kind,
+        "routes": {key: match.rank for key, match in hit.matches.items()},
+        "score": hit.rerank_score,
+    }
+
+
+def recall(units, gold):
+    return len(set(units) & set(gold)) / len(gold) if gold else None

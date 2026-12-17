@@ -5,8 +5,8 @@ services:
     volumes:
       - .:/workspace
       - models:/models
-      - D:/ari_final/data/models/nomic-ai--CodeRankEmbed/3c4b60807d71f79b43f3c4363786d9493691f8b1:/reference/coderank:ro
-      - D:/ari_final/data/models/Qdrant--bm25/22b8d2af71a76161e18dd432d2cee0eefa66e412:/reference/bm25:ro
+      - ./data/models/coderank:/reference/coderank:ro
+      - ./data/models/bm25:/reference/bm25:ro
     environment:
       HF_HOME: /models/huggingface
       HF_MODULES_CACHE: /models/modules

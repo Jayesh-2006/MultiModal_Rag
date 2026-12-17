@@ -1,0 +1,12 @@
+[
+  {"id":"doc","group":"direct document","question":"Who owns the Juniper night dispatch register?","gold":["handbook.md"],"answer":"Mira Vale"},
+  {"id":"chart","group":"chart","question":"On which day was the tallest bar recorded in the night dispatch anomalies?","gold":["anomalies.png"],"answer":"Tuesday"},
+  {"id":"layout","group":"diagram and layout","question":"What is the leftmost relay in the Juniper wiring sheet?","gold":["wiring.png"],"answer":"Oriel"},
+  {"id":"table","group":"table and numerical","question":"What published capacity does the Field Capacity Ledger list for Tern?","gold":["capacity.pdf#1"],"answer":"54 crates"},
+  {"id":"code","group":"semantic code","question":"At what queue depth does the implementation first request a reserve?","gold":["relay.py"],"answer":"37, inclusive"},
+  {"id":"identifier","group":"lexical code","question":"What value is assigned to FALLBACK_RELAY_THRESHOLD?","gold":["relay.py"],"answer":"37"},
+  {"id":"cross","group":"cross-modal independent","question":"Does the reserve carrier arrow in the Juniper wiring sheet point to a relay whose capacity is at least the queue threshold in relay.py? Give its name, capacity and threshold.","gold":["wiring.png","capacity.pdf#1","relay.py"],"answer":"Yes. Sable, 72 crates, threshold 37."},
+  {"id":"independent","group":"independent evidence","question":"Where does the dispatcher log overnight anomalies, and when does the weekly audit close?","gold":["handbook.md","audit.md"],"answer":"Amber Ledger and Thursday at 18:00 UTC."},
+  {"id":"dependent","group":"dependent multi-hop","question":"Use the purple arrow to identify the reserve carrier, then report that relay's published crate capacity.","gold":["wiring.png","capacity.pdf#1"],"answer":"Sable, 72 crates."},
+  {"id":"absent","group":"unanswerable","question":"What is the official telephone number for Juniper's night dispatcher?","gold":[],"answer":null}
+]

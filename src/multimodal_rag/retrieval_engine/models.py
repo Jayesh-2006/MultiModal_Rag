@@ -24,3 +24,4 @@ class SearchHit:
     fusion_score: float
     rerank_score: float
     term_coverage: float
+    following_regions: tuple[Evidence, ...] = ()

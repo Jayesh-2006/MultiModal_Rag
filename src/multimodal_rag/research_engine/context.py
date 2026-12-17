@@ -1,5 +1,6 @@
 """Build citable context from ranked evidence and its stored PNG assets."""
 from dataclasses import dataclass
+from itertools import chain
 
 from ..core.models import Evidence, Source
 from ..core.storage.assets import AssetStore
@@ -13,6 +14,7 @@ class Packet:
     evidence: Evidence
     text: str
     image: bytes | None
+    supplemental: bool = False
 
 
 def _items(hit: SearchHit) -> list[Evidence]:
@@ -37,31 +39,32 @@ def build_context(
     hits: list[SearchHit], assets: AssetStore, *,
     max_chars: int, max_images: int, max_image_bytes: int, max_packets: int,
 ) -> list[Packet]:
-    """Keep complete text chunks and images in rank order within aggregate budgets."""
+    """Fit ranked evidence first, then add following PDF text where space remains."""
     if any(type(n) is not int or n < 0 for n in (max_chars, max_images, max_image_bytes, max_packets)):
         raise ValueError("Context budgets must be nonnegative integers")
 
     packets: list[Packet] = []
     seen: set[str] = set()
-    for hit in hits:
-        for item in _items(hit):
-            if len(packets) >= max_packets:
-                return packets
-            if item.source_id != hit.source.id:
-                raise ValueError("Evidence does not belong to the retrieved source")
-            if item.id in seen:
-                continue
-            seen.add(item.id)
-            text = item.content or ""
-            if len(text) > max_chars or not text.strip():
-                text = ""
-            image = None
-            if item.asset and max_images and max_image_bytes:
-                image = _read_image(assets, item.asset, max_image_bytes)
-                if image:
-                    max_images -= 1
-                    max_image_bytes -= len(image)
-            if text or image:
-                packets.append(Packet(f"E{len(packets) + 1}", hit.source, item, text, image))
-                max_chars -= len(text)
+    primary = ((hit.source, item, False) for hit in hits for item in _items(hit))
+    following = ((hit.source, item, True) for hit in hits for item in hit.following_regions)
+    for source, item, supplemental in chain(primary, following):
+        if len(packets) >= max_packets:
+            break
+        if item.source_id != source.id:
+            raise ValueError("Evidence does not belong to the retrieved source")
+        if item.id in seen:
+            continue
+        seen.add(item.id)
+        text = item.content or ""
+        if len(text) > max_chars or not text.strip():
+            text = ""
+        image = None
+        if item.asset and max_images and max_image_bytes:
+            image = _read_image(assets, item.asset, max_image_bytes)
+            if image:
+                max_images -= 1
+                max_image_bytes -= len(image)
+        if text or image:
+            packets.append(Packet(f"E{len(packets) + 1}", source, item, text, image, supplemental))
+            max_chars -= len(text)
     return packets

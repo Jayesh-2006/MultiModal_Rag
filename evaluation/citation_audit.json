@@ -1,0 +1,274 @@
+{
+  "rules": {
+    "doc": {
+      "hash": "ffaf9bf60db3814d",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "chart": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": false,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    },
+    "layout": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": false,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    },
+    "table": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": false,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    },
+    "code": {
+      "hash": "391db4e3925cca96",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "identifier": {
+      "hash": "0ba442689ea92fc6",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "cross": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": false,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    },
+    "independent": {
+      "hash": "67e8842b24912af4",
+      "answer_correct": true,
+      "valid_locations": 2,
+      "relevant": 2,
+      "supporting": 2,
+      "grounded": true
+    },
+    "dependent": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": false,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    },
+    "absent": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": true,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    }
+  },
+  "gemini": {
+    "doc": {
+      "hash": "ffaf9bf60db3814d",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "chart": {
+      "hash": "6613d4b1b744c95a",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "layout": {
+      "hash": "3ad34d7853c26fdc",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "table": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": false,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    },
+    "code": {
+      "hash": "bbb0c6aa7e1b5c61",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "identifier": {
+      "hash": "0ba442689ea92fc6",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "cross": {
+      "hash": "5abaf9c28f541825",
+      "answer_correct": true,
+      "valid_locations": 5,
+      "relevant": 5,
+      "supporting": 5,
+      "grounded": true
+    },
+    "independent": {
+      "hash": "99c6fd1490a6c547",
+      "answer_correct": true,
+      "valid_locations": 2,
+      "relevant": 2,
+      "supporting": 2,
+      "grounded": true
+    },
+    "dependent": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": false,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    },
+    "absent": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": true,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    }
+  },
+  "adaptive": {
+    "doc": {
+      "hash": "ffaf9bf60db3814d",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "chart": {
+      "hash": "c27ea5f0d92bc732",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "layout": {
+      "hash": "b068e794f7983a6f",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "table": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": false,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    },
+    "code": {
+      "hash": "59e1ff967d011585",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "identifier": {
+      "hash": "3901b8f9bd0f563e",
+      "answer_correct": true,
+      "valid_locations": 1,
+      "relevant": 1,
+      "supporting": 1,
+      "grounded": true
+    },
+    "cross": {
+      "hash": "f0ffb4260d7510fd",
+      "answer_correct": true,
+      "valid_locations": 5,
+      "relevant": 5,
+      "supporting": 5,
+      "grounded": true
+    },
+    "independent": {
+      "hash": "99c6fd1490a6c547",
+      "answer_correct": true,
+      "valid_locations": 2,
+      "relevant": 2,
+      "supporting": 2,
+      "grounded": true
+    },
+    "dependent": {
+      "hash": "c9b14293f6ef0e13",
+      "answer_correct": true,
+      "valid_locations": 2,
+      "relevant": 2,
+      "supporting": 2,
+      "grounded": true
+    },
+    "absent": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": true,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    }
+  },
+  "single": {
+    "cross": {
+      "hash": "293fdf104498fd6b",
+      "answer_correct": false,
+      "valid_locations": 0,
+      "relevant": 0,
+      "supporting": 0,
+      "grounded": false
+    },
+    "independent": {
+      "hash": "33f355e482695d7a",
+      "answer_correct": true,
+      "valid_locations": 2,
+      "relevant": 2,
+      "supporting": 2,
+      "grounded": true
+    },
+    "dependent": {
+      "hash": "f8ffde65d7e4ebc3",
+      "answer_correct": true,
+      "valid_locations": 2,
+      "relevant": 2,
+      "supporting": 2,
+      "grounded": true
+    }
+  }
+}
