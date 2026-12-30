@@ -5,10 +5,10 @@ import re
 from ...core.models import Evidence, ParsedOutput, Source, SourceLocation, stable_id
 
 
-def parse_code(path: str | Path) -> ParsedOutput:
+def parse_code(path: str | Path, *, source: Source | None = None) -> ParsedOutput:
     from cocoindex.ops.text import RecursiveSplitter, detect_code_language
 
-    source = Source.from_path(path)
+    source = source or Source.from_path(path)
     with Path(path).open("r", encoding="utf-8", newline="") as file:
         text = file.read()
     language = detect_code_language(filename=str(path))

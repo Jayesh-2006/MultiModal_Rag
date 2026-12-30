@@ -10,10 +10,10 @@ def png_bytes(image) -> bytes:
     return buffer.getvalue()
 
 
-def parse_image(path: str | Path) -> ParsedOutput:
+def parse_image(path: str | Path, *, source: Source | None = None) -> ParsedOutput:
     from PIL import Image, ImageOps
 
-    source = Source.from_path(path)
+    source = source or Source.from_path(path)
     with Image.open(path) as image:
         if image.format not in {"PNG", "JPEG", "WEBP"}:
             raise ValueError("Supported images are PNG, JPEG and WebP")

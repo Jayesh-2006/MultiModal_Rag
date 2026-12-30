@@ -1,15 +1,22 @@
 from collections.abc import Collection, Sequence
 from dataclasses import asdict
+from hashlib import sha256
+import json
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from ..models import Evidence, Embedding, EmbeddingProfile, stable_id
+from ..models import Evidence, Embedding, EmbeddingProfile
 
 if TYPE_CHECKING:
     from qdrant_client.models import ScoredPoint
 
 
 WriteProfiles = dict[str, tuple[EmbeddingProfile, EmbeddingProfile | None]]
+
+
+def evidence_hash(item: Evidence) -> str:
+    data = json.dumps(asdict(item), sort_keys=True, allow_nan=False).encode()
+    return sha256(data).hexdigest()
 
 
 class VectorStore:
@@ -57,7 +64,6 @@ class VectorStore:
 
     def upsert_batch(
         self, rows: Sequence[tuple[Evidence, Embedding, Embedding | None]], *, validated: WriteProfiles,
-        generation: str | None = None,
     ):
         """Validate a collection once per indexing run and acknowledge each source batch."""
         if not rows:
@@ -69,10 +75,6 @@ class VectorStore:
         if any((d.profile, s.profile if s is not None else None) != profiles for _, d, s in rows):
             raise ValueError("Mixed embedding profiles in a write batch")
         points = [self._point(*row) for row in rows]
-        if generation:
-            for point in points:
-                point.payload["generation"] = generation
-                point.id = stable_id(generation, str(point.id))
         if space not in validated:
             self.create_or_validate(dense.profile)
             existing, _ = self.client.scroll(name, limit=1, with_payload=True, with_vectors=False)
@@ -107,7 +109,7 @@ class VectorStore:
             if sparse is None or sparse.indices is None or sparse.profile.config.get("idf") != "qdrant":
                 raise ValueError("Text and code require compatible BM25 vectors")
             vectors["sparse"] = m.SparseVector(indices=sparse.indices, values=sparse.values)
-        payload = asdict(evidence)
+        payload = {"source_id": evidence.source_id, "evidence_hash": evidence_hash(evidence)}
         payload["model_profile"] = asdict(dense.profile)
         if sparse:
             payload["sparse_profile"] = asdict(sparse.profile)
@@ -129,7 +131,6 @@ class VectorStore:
 
     def query_batch(
         self, space: str, queries: Sequence[tuple[Embedding, Collection[str]]], *, limit: int,
-        generations: dict[str, str | None] | None = None,
     ) -> list[list["ScoredPoint"]]:
         from qdrant_client import models as m
 
@@ -153,26 +154,13 @@ class VectorStore:
 
             key = "sparse_profile" if vector_space == "sparse" else "model_profile"
             active.append((index, key, asdict(embedding.profile)))
-            source_filter = m.Filter(must=[
-                m.FieldCondition(key="source_id", match=m.MatchAny(any=list(source_ids)))
-            ])
-            if generations is not None:
-                versions = [generations[s] for s in source_ids if generations[s]]
-                legacy = [s for s in source_ids if not generations[s]]
-                choices = []
-                if versions:
-                    choices.append(m.FieldCondition(key="generation", match=m.MatchAny(any=versions)))
-                if legacy:
-                    choices.append(m.Filter(must=[
-                        m.FieldCondition(key="source_id", match=m.MatchAny(any=legacy)),
-                        m.IsEmptyCondition(is_empty=m.PayloadField(key="generation")),
-                    ]))
-                source_filter.should = choices
             requests.append(m.QueryRequest(
                 query=query, using=vector_space, limit=limit,
-                filter=source_filter,
+                filter=m.Filter(must=[
+                    m.FieldCondition(key="source_id", match=m.MatchAny(any=list(source_ids)))
+                ]),
                 params=m.SearchParams(exact=True) if space == "visual" else None,
-                with_payload=["source_id", "id", "generation", key], with_vector=False,
+                with_payload=["source_id", key], with_vector=False,
             ))
         if not requests:
             return results
@@ -188,6 +176,11 @@ class VectorStore:
                 raise ValueError(f"Query profile differs from stored vectors in {name}")
             results[index] = response.points
         return results
+
+    def count_source(self, space: str, source_id: str) -> int:
+        from qdrant_client import models as m
+        source_filter = m.Filter(must=[m.FieldCondition(key="source_id", match=m.MatchValue(value=source_id))])
+        return self.client.count(self.collection(space), count_filter=source_filter, exact=True).count
 
     def by_source(self, space: str, source_id: str):
         from qdrant_client import models as m

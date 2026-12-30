@@ -76,19 +76,27 @@ The demo uses the SDK directly. It supports separate knowledge bases, source fil
 | `index(path, *, ignore=(), ocr=False)` | Index a file or directory tree and skip unchanged sources. |
 | `sync(path, *, ignore=(), ocr=False)` | Index a directory and remove missing sources within its scope. |
 | `search(query, *, mode="auto", limit=10)` | Return ranked evidence, source locations, and per-route scores. |
-| `research(question, *, strategy="gemini", limits=ResearchLimits())` | Return cited Markdown claims or an abstention, with a retrieval trace. |
+| `research(question, *, limits=ResearchLimits())` | Return cited Markdown claims or an abstention, with a retrieval trace. |
 | `inspect(path)` and `stats()` | Read a source's indexed evidence or get counts for the active index. |
-| `check_integrity(*, repair=False)` | Report source problems by ID. With repair enabled, rebuild damaged sources from available originals and resume interrupted cleanup. |
+| `check_integrity()` | Report source problems by ID. Reindex affected files with `index()`. |
 | `remove(path)` | Remove a source from the index while preserving its original file. |
 | `with_namespace(name)` | Open a separate index and reuse the loaded encoders. |
 
-An update writes a new generation of artifacts and vectors, checks it, then publishes the manifest entry. Search uses the committed generation. An interrupted update can be retried with `index()` or repaired with `check_integrity(repair=True)`. An unchanged file is skipped only after its stored evidence, artifacts and vectors pass inspection. A namespace allows concurrent readers or one writer.
+Indexing compares file hashes and parser settings. Unchanged sources get lightweight file existence and point count checks. Use `check_integrity()` for a read-only audit of evidence, artifact hashes, point payloads and vector availability.
 
-Both `search()` and `research()` accept `source_ids` to restrict retrieval to selected sources. The SDK defaults to Gemini planning. Pass `strategy="adaptive"` to let a local intent predictor route high-confidence direct questions and defer uncertain requests to Gemini planning. `ResearchLimits` controls retrieval hops, model calls, and evidence size.
+The SDK prepares chunks before marking a source `pending`. A preparation failure leaves the earlier index searchable. Once storage mutation begins, a failed update hides that source until you fix the error and retry `index(path)`. If an unchanged source passes the lightweight checks but fails the audit, use `remove(path)` followed by `index(path)` with the original parser settings. For a missing original, use `remove(path)` or synchronize its parent directory.
+
+Use one filesystem root per Qdrant endpoint and namespace. The file lock coordinates readers and writers within that root. Different roots with the same namespace share Qdrant collections without sharing a lock. Use a fresh namespace for incompatible model profiles, generation-based indexes or damaged legacy layouts. For example, run `engine.with_namespace("rebuilt").index(original_directory)` with an unused name. Rebuilding leaves existing storage in place.
+
+Both `search()` and `research()` accept `source_ids` as a collection of nonempty strings. Explicit source selection bounds every search. Exact filenames can narrow direct lookups. For comparisons, select the relevant sources explicitly when the question is ambiguous.
+
+Research uses Gemini planning and reserves a call for the answer. With `max_calls=1`, the original question goes directly to automatic search and the single call generates the answer. `ResearchLimits` controls hops, model calls and evidence size. Search works without Gemini.
+
+`Settings` is available from `multimodal_rag`. The SDK reads `config.toml` from the working directory when present and otherwise uses defaults. The storage lock requires Linux or WSL.
 
 | Search mode | Retrieval |
 | --- | --- |
-| `auto` | Dense document search and BM25, with code and visual routes added when indicated by the query. A named visual-only source uses visual retrieval. |
+| `auto` | Dense document search and BM25, with code and visual routes added when indicated by the query. Named code and visual sources use their available routes. |
 | `hybrid` | All available routes, fused and reranked. |
 | `text` | Semantic document search using BGE. |
 | `sparse` | BM25 keyword search over documents and code. |
@@ -112,58 +120,24 @@ flowchart LR
     G --> C["Cited answer or abstention"]
 ```
 
-Docling extracts PDF text, tables, figures, and page renders. CocoIndex splits source code. Qdrant stores dense, BM25, and visual vectors, while the filesystem holds evidence records and assets such as page renders and table crops. Visual retrieval searches its own index with MaxSim scoring, so it can surface a page even when the extracted text omits the relevant detail.
+Docling extracts PDF text, tables, figures, and page renders. CocoIndex splits source code. Qdrant stores dense, BM25, and visual vectors with source IDs, embedding profiles and evidence fingerprints. The filesystem holds evidence records and assets such as page renders and table crops. Visual retrieval searches its own index with MaxSim scoring, so it can surface a page even when the extracted text omits the relevant detail.
 
 Indexing validates each collection and its embedding profiles once per indexing run. It writes up to 16 text or code points together, with dense and BM25 vectors on each point. Visual inference and writes use one image or page at a time. Search batches dense and sparse requests within each collection. Exact visual MaxSim runs separately. The SDK groups PDF matches by page and applies reciprocal rank fusion to the independent route rankings.
 
-Research uses a synchronous LangGraph state machine. It scopes sources, plans requirements, selects a search, retrieves evidence, packs context, generates an answer and validates citations. A missing fact can trigger a follow-up. An unsuccessful local route can reopen planning within the remaining budget. The graph ends with cited claims or an abstention. LangChain sends ordered evidence headers and images to Gemini using native JSON schemas. Pydantic validates the response strictly.
+Research uses a synchronous LangGraph state machine. It scopes sources, plans requirements, executes the planned searches, packs context, generates an answer and validates citations. A missing fact can trigger a follow-up when there is room for another search and answer. The graph ends with cited claims or an abstention. LangChain sends ordered evidence headers and images to Gemini using native JSON schemas. Pydantic validates the response strictly.
 
 Text and code retain parser boundaries wherever the embedding tokenizer fits. Oversized regions split at token-aware character offsets with source locations preserved. PDF hits retain candidate regions and their route scores for research. Context packing gives requested evidence kinds priority under tight budgets and can supply a table alongside the selected prose. Citation validation checks the supplied packet and its evidence type. Semantic support requires reviewing the cited content.
 
 ## Evaluation
 
-| Sample | Finding |
-| --- | --- |
-| 24 public ViDoRe ArxivQA figure queries | Visual search found the labeled figure at rank 1 for 22 of 24 queries. Text hybrid found 15 of 24. |
-| 9 answerable questions on the original mixed corpus | Full hybrid recovered every labeled page or file within the top five distinct results, for a Recall@5 of 1.00. |
-
-The evaluation compares retrieval rankings, supplied evidence and citations. The PDF incident illustrates why a matching page can still omit the relevant table from the answer context. [Evaluation report](evaluation/REPORT.md) · [Protocol](evaluation/PROTOCOL.md) · [Compact results](evaluation/RESULTS.json) · [PDF incident](evaluation/RESEARCH_FAILURE.md)
-
-### Reproduce the evaluation
-
-<details>
-<summary>Benchmark and demo commands</summary>
-
-Run from the repository root after building the app image. The public figure sample downloads from Hugging Face. The research and demo commands require `GEMINI_API_KEY`.
-
-```powershell
-docker compose up -d qdrant
-docker compose run --rm app python evaluation/prepare.py
-docker compose run --rm app python evaluation/prepare.py public
-docker compose run --rm app python evaluation/retrieval.py index mixed
-docker compose run --rm app python evaluation/retrieval.py index arxiv
-docker compose run --rm app python evaluation/retrieval.py retrieve mixed
-docker compose run --rm app python evaluation/retrieval.py retrieve arxiv
-
-docker compose run --rm app python evaluation/research.py gemini
-docker compose run --rm app python evaluation/research.py adaptive
-docker compose run --rm app python evaluation/research.py single
-
-New-Item -ItemType Directory -Force data/part5/rules | Out-Null
-git archive --output=data/part5/rules.tar 15d0fd7 src
-tar -xf data/part5/rules.tar -C data/part5/rules
-docker compose run --rm -e PYTHONPATH=/workspace/data/part5/rules/src app python evaluation/research.py rules
-
-docker compose run --rm app python evaluation/summarize.py
-docker compose run --rm app python evaluation/demo.py
-```
-
-</details>
+The optional [evaluation guide](evaluation/PROTOCOL.md) covers retrieval metrics, citation review and offline replay. Each run uses a fresh `RAG_EVAL_RUN` name and a separate index for each dataset.
 
 ## Development
 
-Run the existing tests in the SDK container. The [component examples](examples/) show how to use the parsers, encoders, and storage directly.
+Build the development target for pytest and run the deterministic suite with a local Qdrant service. The [component examples](examples/) show how to use the parsers, encoders, and storage directly.
 
 ```powershell
-docker compose run --rm app python -m pytest -q
+docker build --target development -t multimodal-rag-dev .
+docker compose up -d qdrant
+docker run --rm --network multimodal_rag_default -e HF_HUB_OFFLINE=1 -v "${PWD}:/workspace" multimodal-rag-dev python -m pytest -q
 ```

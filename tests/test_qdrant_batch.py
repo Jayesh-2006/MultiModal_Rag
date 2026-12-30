@@ -31,6 +31,7 @@ def test_write_scope(store):
     assert all(c.kwargs["wait"] for c in calls)
     point = calls[0].kwargs["points"][0]
     assert point.id == rows[0][0].id
+    assert set(point.payload) == {"source_id", "evidence_hash", "model_profile", "sparse_profile"}
     assert point.payload["sparse_profile"] == asdict(sparse.profile)
     assert point.vector["sparse"].indices == [5]
     other = Embedding(EmbeddingProfile("other", "rev", "text", 1), [1.0])

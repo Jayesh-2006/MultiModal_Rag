@@ -5,11 +5,11 @@ from typing import Callable
 from ...core.models import Evidence, ParsedOutput, Source, SourceLocation, stable_id
 
 
-def parse_text(path: str | Path, count: Callable[[str], int] = len, limit: int = 1600) -> ParsedOutput:
+def parse_text(path: str | Path, count: Callable[[str], int] = len, limit: int = 1600, *, source: Source | None = None) -> ParsedOutput:
     """Split at paragraphs and lines. Default budget counts characters conservatively."""
     if limit < 1:
         raise ValueError("Chunk budget must be positive")
-    source = Source.from_path(path)
+    source = source or Source.from_path(path)
     with Path(path).open(encoding="utf-8", newline="") as file:
         text = file.read()
     line_offsets = [0]

@@ -9,8 +9,7 @@ from .core.storage.assets import AssetStore
 from .core.storage.qdrant import VectorStore
 from .indexing_engine.pipeline import IndexingPipeline, IndexResult, SourceInspection
 from .research_engine.gemini import Gemini
-from .research_engine.intent import IntentPredictor
-from .research_engine.models import ResearchLimits, ResearchResult, ResearchStrategy
+from .research_engine.models import ResearchLimits, ResearchResult
 from .research_engine.pipeline import research
 from .retrieval_engine.models import SearchHit, SearchMode
 from .retrieval_engine.pipeline import RetrievalPipeline
@@ -22,7 +21,6 @@ class RAGEngine:
         self._indexing = IndexingPipeline(self._settings)
         encoders = self._indexing.encoders
         self._retrieval = RetrievalPipeline(encoders.text, encoders.code, encoders.sparse, encoders.visual)
-        self._intent = IntentPredictor(encoders.text)
 
     def with_namespace(self, namespace: str) -> "RAGEngine":
         """Open an independent index using this engine's encoder instances and configuration.
@@ -67,9 +65,9 @@ class RAGEngine:
         with self.assets.snapshot():
             return self._indexing.inspect(path)
 
-    def check_integrity(self, *, repair: bool = False) -> dict[str, str]:
-        """Report unresolved source problems, optionally repairing from originals."""
-        return self._indexing.check_integrity(repair=repair)
+    def check_integrity(self) -> dict[str, str]:
+        """Report source problems by ID. Reindex affected files to rebuild them."""
+        return self._indexing.check_integrity()
 
     def stats(self) -> dict[str, int]:
         """Count sources by status and committed evidence records."""
@@ -87,15 +85,13 @@ class RAGEngine:
             )
 
     def research(
-        self, question: str, *, limits: ResearchLimits = ResearchLimits(), strategy: ResearchStrategy = "gemini",
+        self, question: str, *, limits: ResearchLimits = ResearchLimits(),
         source_ids: Collection[str] | None = None,
     ) -> ResearchResult:
         """Generate cited claims or abstain, optionally limiting every hop to selected source IDs."""
-        if strategy not in {"gemini", "adaptive"}:
-            raise ValueError(f"Unknown research strategy: {strategy!r}")
         with self.assets.snapshot():
             return research(
                 question, retrieval=self._retrieval, assets=self.assets, vectors=self.vectors,
-                client=Gemini(self._settings), limits=limits, strategy=strategy, predictor=self._intent,
+                client=Gemini(self._settings), limits=limits,
                 source_ids=source_ids,
             )

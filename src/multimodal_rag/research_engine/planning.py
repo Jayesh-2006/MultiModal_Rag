@@ -1,6 +1,5 @@
 """Plan evidence and exact retrieval routes together, with bounded local fallback."""
 import json
-import re
 
 from ..retrieval_engine.models import SearchMode
 from ..retrieval_engine.pipeline import routes_for
@@ -28,47 +27,28 @@ Use one requirement for a direct question. Split independent or dependent eviden
 at most four requirements in dependency order. If only one search is allowed, cover the question
 with one query and combine routes as needed.""" + ROUTING
 
-_VISUAL = re.compile(
-    r"\b(diagrams?|charts?|plots?|graphs?|figures?|images?|photos?|screenshots?|colou?rs?|"
-    r"arrows?|drawings?|pictured|depicted|visual|look(?:s)? like)\b", re.I,
-)
-_CODE = re.compile(
-    r"\.(?:py|cpp|js|ts|rs|go|java)\b|\b(?:function|method|class)\s+\w+[_.(]|"
-    r"\b(?:in|from|inspect|read|show) (?:the )?(?:source code|code|repository|implementation)\b", re.I,
-)
-_TABLE = re.compile(r"\btables?\b", re.I)
-
 
 def plan_query(
     question: str, client: Gemini, available: tuple[Route, ...], file_types: list[str], limits: ResearchLimits,
 ) -> tuple[Plan, int, str | None]:
     if limits.max_calls == 1:
         return _local_plan(question), 0, "call_budget"
-    searches = min(limits.max_hops, limits.max_calls - 1)
+    searches = min(limits.max_hops, 4)
     prompt = json.dumps({
         "question": question, "available_routes": available, "indexed_file_types": file_types,
         "max_searches": searches, "hits_per_search": limits.hits_per_hop,
     })
     try:
-        return client.generate(_PLAN, prompt, [], Plan), 1, None
+        plan = client.generate(_PLAN, prompt, [], Plan)
+        if len(plan.requirements) > searches:
+            return _local_plan(question), 1, "plan_exceeds_budget"
+        return plan, 1, None
     except InvalidModelOutput:
         return _local_plan(question), 1, "invalid_plan"
 
 
 def _local_plan(question: str) -> Plan:
-    visual = bool(_VISUAL.search(question))
-    code = bool(_CODE.search(question))
-    table = bool(_TABLE.search(question))
-    mixed = sum((code, visual, table)) > 1
-    kind = "general"
-    if not mixed:
-        if visual:
-            kind = "visual"
-        elif table:
-            kind = "table"
-        elif code:
-            kind = "code"
-    return Plan(requirements=[Requirement(query=question, kind=kind, routes=[])])
+    return Plan(requirements=[Requirement(query=question, kind="general", routes=[])])
 
 
 def select_routes(
@@ -86,7 +66,9 @@ def select_routes(
         reason = "unavailable_routes"
     mode = _fallback_mode(need)
     routes = tuple(route for route in routes_for(need.query, mode) if route in available)
-    if not routes and need.kind in {"document", "general"} and "visual" in available:
+    if not routes and mode == "auto":
+        routes = available
+    if not routes and need.kind == "document" and "visual" in available:
         return ("visual",), "visual", reason
     return routes, mode, reason
 
@@ -100,7 +82,6 @@ def _fallback_mode(need: Requirement) -> SearchMode:
         case "document":
             return "text"
         case "table":
-            # Include page renders and lexical table matches even after a query rewrite.
-            return "auto" if re.search(r"\btable\b", need.query, re.I) else "hybrid"
+            return "hybrid"
         case _:
             return "auto"

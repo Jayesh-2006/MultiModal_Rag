@@ -2,7 +2,7 @@
 from collections.abc import Collection, Sequence
 from dataclasses import replace
 from functools import cache
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 
 from ..core.embeddings.code import CodeEncoder
@@ -12,6 +12,7 @@ from ..core.embeddings.visual import VisualEncoder
 from ..core.models import Embedding, Evidence, stable_id
 from ..core.storage.assets import AssetStore
 from ..core.storage.qdrant import VectorStore
+from ..indexing_engine.ingestion.discovery import source_type
 from ..indexing_engine.manifest import Manifest, ManifestEntry
 from .models import RouteMatch, SearchHit, SearchMode
 from .ranking import query_terms, reciprocal_rank_fusion, term_coverage
@@ -26,7 +27,7 @@ _MODE_ROUTES: dict[str, tuple[Route, ...]] = {
 }
 _CODE_CUES = re.compile(
     r"\b(?:code|class|constant|function|method|module|implementation|implement|source code|symbol|"
-    r"repository|repo|python|javascript|typescript)\b|\b\w+_\w+\b|\.(?:py|cpp|js|ts|rs|go)\b|`",
+    r"repository|repo|python|javascript|typescript)\b|\b\w+_\w+\b|`",
     re.IGNORECASE,
 )
 _VISUAL_CUES = re.compile(
@@ -41,7 +42,9 @@ def routes_for(query: str, mode: SearchMode) -> tuple[Route, ...]:
             raise ValueError(f"Unknown search mode: {mode!r}")
         return _MODE_ROUTES[mode]
     routes: list[Route] = ["text", "sparse"]
-    if _CODE_CUES.search(query):
+    if _CODE_CUES.search(query) or any(
+        source_type(Path(name)) == "code" for name in re.findall(r"[\w.-]+\.\w+", query)
+    ):
         routes.extend(("code", "code_sparse"))
     if _VISUAL_CUES.search(query):
         routes.append("visual")
@@ -55,6 +58,10 @@ def indexed_entries(assets: AssetStore) -> dict[str, ManifestEntry]:
 def restrict_sources(entries: dict[str, ManifestEntry], source_ids: Collection[str] | None) -> dict[str, ManifestEntry]:
     if source_ids is None:
         return entries
+    if isinstance(source_ids, (str, bytes, dict)) or not isinstance(source_ids, Collection) or any(
+        not isinstance(key, str) or not key.strip() for key in source_ids
+    ):
+        raise ValueError("source_ids must be a collection of nonempty source ID strings")
     return {key: entries[key] for key in source_ids if key in entries}
 
 
@@ -76,6 +83,8 @@ def named_sources(query: str, entries: dict[str, ManifestEntry]) -> tuple[str, d
             key = next(iter(keys))
             matches[key] = entries[key]
             content_query = re.sub(pattern, " ", content_query, flags=re.IGNORECASE)
+    if len(matches) == 1 and re.search(r"\b(?:compare|versus|vs|and|both|other|across|between|also)\b", content_query, re.I):
+        matches = {}
     if matches and query_terms(content_query):
         return " ".join(content_query.split()), matches
     return query, matches
@@ -144,8 +153,10 @@ class RetrievalPipeline:
         entries = restrict_sources(indexed_entries(assets), source_ids)
         content_query, named = named_sources(query, entries)
         routes = routes_for(query, mode)
-        if mode == "auto" and named and available_routes(named) == ("visual",):
-            routes = ("visual",)
+        if mode == "auto":
+            available = available_routes(named or entries)
+            if not set(routes).intersection(available):
+                routes = available
         return self.search_routes(
             content_query, routes, entries=named or entries, assets=assets, vectors=vectors,
             rerank=mode in {"auto", "hybrid"}, limit=limit, candidate_limit=candidate_limit,
@@ -179,6 +190,11 @@ class RetrievalPipeline:
                         pages.setdefault(page_id, []).append(item)
             return pages
 
+        def page_regions(entry: ManifestEntry, page_id: str) -> list[Evidence]:
+            if entry.pages:
+                return [read(entry.evidence[key]) for key in entry.pages.get(page_id, ())]
+            return regions_by_page(entry.source.id).get(page_id, [])
+
         @cache
         def encode(space: str) -> Embedding:
             return self._encode[space](query)
@@ -202,18 +218,13 @@ class RetrievalPipeline:
 
         results_by_route = {}
         for collection, requests in batches.items():
-            responses = vectors.query_batch(
-                collection, list(requests.values()), limit=candidate_limit,
-                generations={key: entry.generation for key, entry in entries.items()},
-            )
+            responses = vectors.query_batch(collection, list(requests.values()), limit=candidate_limit)
             results_by_route.update(zip(requests, responses, strict=True))
 
         for route in routes:
             for rank, row in enumerate(results_by_route.get(route, ()), start=1):
                 entry = entries[row.payload["source_id"]]
-                if row.payload.get("generation") != entry.generation:
-                    continue
-                if (path := entry.evidence.get(row.payload.get("id", str(row.id)))) is None:
+                if (path := entry.evidence.get(str(row.id))) is None:
                     continue
                 evidence = read(path)
                 key = _page_id(evidence, entry) or evidence.id
@@ -228,33 +239,29 @@ class RetrievalPipeline:
             entry = entries[next(iter(matches.values())).evidence.source_id]
             anchor = read(entry.evidence[key])
             page = anchor if anchor.kind == "page" else None
-            if page and "visual" in matches:
-                regions = regions_by_page(entry.source.id).get(key, [])
-            else:
-                regions = [match.evidence for _, match in matched_regions.get(key, ())]
+            regions = [match.evidence for _, match in matched_regions.get(key, ())]
             selected, coverage = _select_evidence(matches, page, regions, terms)
             fused = reciprocal_rank_fusion(matches.values())
             reranked = fused * (1 + 0.25 * coverage) if rerank else fused
-            candidates = ()
-            if page:
-                candidates = tuple(sorted(
-                    regions_by_page(entry.source.id).get(key, ()),
-                    key=lambda item: -term_coverage(terms, item.content),
-                ))
             results.append(SearchHit(selected, entry.source, page, matches, fused, reranked, coverage,
-                                     regions=candidates, region_matches=tuple(matched_regions.get(key, ()))))
+                                     region_matches=tuple(matched_regions.get(key, ()))))
 
         ranked = sorted(results, key=lambda hit: (-hit.rerank_score, -hit.fusion_score, hit.evidence.id))[:limit]
-        if not include_following_regions:
-            return ranked
         for index, hit in enumerate(ranked):
-            if not hit.page or hit.evidence.kind != "text":
+            if not hit.page:
                 continue
-            regions = regions_by_page(hit.source.id).get(hit.page.id, ())
-            for position, item in enumerate(regions):
-                if item.id == hit.evidence.id:
-                    following = tuple(region for region in regions[position + 1:position + 3]
-                                      if region.kind == "text")
-                    ranked[index] = replace(hit, following_regions=following)
-                    break
+            entry = entries[hit.source.id]
+            regions = page_regions(entry, hit.page.id)
+            selected = hit.evidence
+            if "visual" in hit.matches:
+                selected, _ = _select_evidence(hit.matches, hit.page, regions, terms)
+            following = ()
+            if include_following_regions and selected.kind == "text":
+                for position, item in enumerate(regions):
+                    if item.id == selected.id:
+                        following = tuple(region for region in regions[position + 1:position + 3]
+                                          if region.kind == "text")
+                        break
+            candidates = tuple(sorted(regions, key=lambda item: -term_coverage(terms, item.content)))
+            ranked[index] = replace(hit, evidence=selected, regions=candidates, following_regions=following)
         return ranked

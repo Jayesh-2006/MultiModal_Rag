@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 
 from multimodal_rag.core.models import Embedding, EmbeddingProfile, SourceLocation
@@ -41,3 +39,60 @@ def test_code_offsets_and_image_normalization(tmp_path):
     output = parse_image(path)
     assert output.evidence[0].metadata["size"] == [16, 12]
     assert len(output.artifacts) == 2
+
+
+@pytest.mark.parametrize("status", ["FAILURE", "PARTIAL_SUCCESS", "SUCCESS"])
+def test_pdf_rejects_failed_or_empty_conversion(tmp_path, monkeypatch, status):
+    from types import SimpleNamespace
+
+    from docling.datamodel.base_models import ConversionStatus
+    from docling.document_converter import DocumentConverter
+    from multimodal_rag.indexing_engine.ingestion.pdf import parse_pdf
+
+    result = SimpleNamespace(status=ConversionStatus[status], document=SimpleNamespace(pages={}))
+    monkeypatch.setattr(DocumentConverter, "convert", lambda *args, **kwargs: result)
+    path = tmp_path / "broken.pdf"
+    path.write_bytes(b"invalid")
+    with pytest.raises(ValueError, match="PDF conversion"):
+        parse_pdf(path)
+
+
+def test_evaluation_run_isolation(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "evaluation"))
+    import common
+    import summarize
+    from prepare import save_json
+
+    monkeypatch.setattr(common, "ROOT", tmp_path)
+    monkeypatch.setenv("RAG_EVAL_RUN", "first")
+    mixed, _, engine = common.load_run("mixed")
+    quality, _, extended = common.load_run("quality")
+    assert mixed != quality
+    assert engine._settings.namespace != extended._settings.namespace
+    mixed.mkdir()
+    quality.mkdir()
+    path = mixed / "results.json"
+    save_json(path, {"id": "first"}, exclusive=True)
+    with pytest.raises(FileExistsError):
+        save_json(path, {"id": "second"}, exclusive=True)
+    for root in (mixed, quality):
+        row = {
+            "id": "case", "error": "blocked", "citations": [], "model": "mock", "calls": [],
+            "retrieved_recall": 0, "supplied_recall": 0, "cited_recall": 0, "searches": [],
+            "result": None, "answer": None,
+        }
+        (root / "research_gemini.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    summarize.main()
+
+    summary = json.loads((mixed.parent / "summary.json").read_text())
+    assert set(summary["research"]) == {"mixed", "quality"}
+    assert all(report["gemini"]["first_pass"]["cases"] == 1 for report in summary["research"].values())
+    monkeypatch.setenv("RAG_EVAL_RUN", "second")
+    other, _, engine2 = common.load_run("mixed")
+    assert other != mixed and engine2._settings.namespace != engine._settings.namespace
+    monkeypatch.setenv("RAG_EVAL_RUN", "../mixed")
+    with pytest.raises(ValueError, match="RAG_EVAL_RUN"):
+        common.run_root()

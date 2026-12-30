@@ -7,6 +7,9 @@ COPY src ./src
 RUN pip install --no-cache-dir -e .
 CMD ["python"]
 
+FROM sdk AS development
+RUN pip install --no-cache-dir -e ".[dev]"
+
 FROM sdk AS streamlit
 COPY ui/requirements.txt /tmp/streamlit-requirements.txt
 RUN pip install --no-cache-dir -r /tmp/streamlit-requirements.txt && pip check

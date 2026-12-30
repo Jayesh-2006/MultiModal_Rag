@@ -19,15 +19,19 @@ class Packet:
 
 def _items(hit: SearchHit, required: set[str]) -> list[Evidence]:
     # Keep a page render under its own reference, never a text region's bounds.
+    primary = [hit.evidence]
     if hit.page and "table" in required:
-        table = next((item for item in hit.regions if item.kind == "table"), None)
-        if table:
-            return [table, hit.evidence]
-    if hit.page and ("visual" in hit.matches or "visual" in required) and not hit.evidence.asset:
-        if len(hit.matches) == 1:
-            return [hit.page, hit.evidence]
-        return [hit.evidence, hit.page]
-    return [hit.evidence]
+        table = next((match.evidence for _, match in hit.region_matches if match.evidence.kind == "table"), None)
+        if table is None:
+            table = next((item for item in hit.regions if item.kind == "table"), None)
+        if table and table.id != hit.evidence.id:
+            primary.insert(0, table)
+    if hit.page and ("visual" in hit.matches or "visual" in required) and hit.evidence.id != hit.page.id:
+        if "visual" in hit.matches and len(hit.matches) == 1:
+            primary.insert(0, hit.page)
+        else:
+            primary.append(hit.page)
+    return primary
 
 
 def _read_image(assets: AssetStore, asset: str, remaining: int) -> bytes | None:
@@ -54,11 +58,12 @@ def build_context(
     primary = [(hit.source, item, False) for hit in hits for item in _items(hit, required)]
     # Give each requested modality one opportunity before filling remaining slots.
     reserved = []
+    images = {item.asset for _, item, _ in primary if item.asset}
     constrained = (len(primary) > max_packets or sum(len(item.content or "") for _, item, _ in primary) > max_chars
-                   or sum(bool(item.asset) for _, item, _ in primary) > max_images)
+                   or len(images) > max_images or sum(assets.path(path).stat().st_size for path in images) > max_image_bytes)
     for kind in sorted(required) if constrained else ():
         for source, item, _ in primary:
-            if (item.kind == kind or (kind == "document" and item.kind == "text")
+            if (item.kind == kind or (kind == "document" and item.kind in {"text", "table", "page"})
                     or (kind == "visual" and item.asset and item.kind in {"page", "figure", "image"})):
                 reserved.append((source, item, False))
                 break

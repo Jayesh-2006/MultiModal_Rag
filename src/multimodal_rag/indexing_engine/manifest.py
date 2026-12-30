@@ -17,7 +17,9 @@ class ManifestEntry:
     status: Literal["pending", "indexed", "removing"]
     evidence: dict[str, str] = field(default_factory=dict)
     profiles: dict[str, EmbeddingProfile] = field(default_factory=dict)
-    generation: str | None = None
+    point_counts: dict[str, int] = field(default_factory=dict)
+    artifacts: list[str] = field(default_factory=list)
+    pages: dict[str, list[str]] = field(default_factory=dict)
 
 
 def _read_entry(source_id: str, data: dict) -> ManifestEntry:
@@ -35,19 +37,16 @@ def _read_entry(source_id: str, data: dict) -> ManifestEntry:
     if status not in ("pending", "indexed", "removing"):
         raise ValueError("invalid indexing status")
 
-    generation = data.get("generation")
-    if generation is not None and (not isinstance(generation, str) or str(UUID(generation)) != generation):
-        raise ValueError("Invalid source generation")
-    directory = PurePosixPath("sources", source_id)
-    if generation:
-        directory /= generation
+    if data.get("generation") is not None:
+        raise ValueError("Generation-based index requires rebuilding from originals in a fresh namespace")
+
     evidence = data["evidence"]
     if not isinstance(evidence, dict):
         raise ValueError("evidence must map UUIDs to relative JSON paths")
     for evidence_id, relative in evidence.items():
         path = PurePosixPath(relative)
         if (str(UUID(evidence_id)) != evidence_id or path.is_absolute() or ".." in path.parts
-                or path != directory / f"{evidence_id}.json"):
+                or path != PurePosixPath("sources", source_id, f"{evidence_id}.json")):
             raise ValueError("invalid evidence UUID or relative JSON path")
 
     if not isinstance(data["profiles"], dict):
@@ -62,7 +61,23 @@ def _read_entry(source_id: str, data: dict) -> ManifestEntry:
                 or (profile.dimensions != 0 if space == "sparse" else profile.dimensions < 1)):
             raise ValueError(f"invalid embedding profile for {space!r}")
         profiles[space] = profile
-    return ManifestEntry(source, pipeline, status, evidence, profiles, generation)
+    counts = data.get("point_counts", {})
+    artifacts = data.get("artifacts", [])
+    pages = data.get("pages", {})
+    if not isinstance(counts, dict) or any(
+        space not in {"text", "code", "visual"} or type(n) is not int or n < 1 for space, n in counts.items()
+    ):
+        raise ValueError("Invalid point counts")
+    if not isinstance(artifacts, list) or any(
+        PurePosixPath(path).parent != PurePosixPath("sources", source_id) for path in artifacts
+    ):
+        raise ValueError("Invalid artifact paths")
+    if not isinstance(pages, dict) or any(
+        key not in evidence or not isinstance(ids, list) or any(item not in evidence for item in ids)
+        for key, ids in pages.items()
+    ):
+        raise ValueError("Invalid page regions")
+    return ManifestEntry(source, pipeline, status, evidence, profiles, counts, artifacts, pages)
 
 
 class Manifest:

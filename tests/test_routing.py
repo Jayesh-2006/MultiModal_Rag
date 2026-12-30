@@ -71,3 +71,16 @@ def test_budget_fallback_and_planner_errors(run):
     assert result.abstained and result.hops[0].fallback_reason == "invalid_plan"
     with pytest.raises(GenerationError, match="provider"):
         run(GenerationError("provider"))
+
+
+def test_all_planned_searches_before_answer_with_two_calls(run):
+    plan = Plan(requirements=[
+        Requirement(query="first", kind="document", routes=["text"]),
+        Requirement(query="second", kind="code", routes=["code_sparse"]),
+    ])
+    draft = Draft(sufficient=True, missing="", follow_up=None,
+                  claims=[{"text": "Both facts", "citations": ["E1", "E2"]}])
+    result = run(plan, draft, max_calls=2, max_hops=2)
+    assert [hop.query for hop in result.hops] == ["first", "second"]
+    assert not result.abstained
+    assert result.calls == 2

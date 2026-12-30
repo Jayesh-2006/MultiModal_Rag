@@ -44,7 +44,7 @@ guess or use outside knowledge. Check all requirements and links between sources
 
 If support is incomplete or conflicting, set sufficient=false, give no claims and describe the gap
 in missing. When another search is allowed, propose one short standalone follow_up for a missing
-fact using any entities learned so far. Choose routes for the gap, changing strategy as needed.
+fact using any entities learned so far. Choose routes for the gap, changing routes as needed.
 Avoid repeating a previous query with the same routes. Otherwise use null.""" + ROUTING
 
 
@@ -84,13 +84,11 @@ def resolve_claims(draft: Draft, packets: list[Packet], plan: Plan) -> tuple[Cla
                 return ()
             if packet.image:
                 kinds.add("visual")
-            if (item.kind == "text" and packet.text.strip()) or (
+            if (item.kind == "text" and packet.text.strip()) or (item.kind == "table" and (packet.text or packet.image)) or (
                     item.kind == "page" and packet.image and packet.source.kind == ".pdf"):
                 kinds.add("document")
             if item.kind in {"table", "code"} and (packet.text.strip() or item.kind == "table" and packet.image):
                 kinds.add(item.kind)
-            if item.kind in {"image", "page"} and packet.image:
-                kinds.add("table")  # A table may only be visible in a render.
             citations.append(Citation(
                 ref, packet.source, item.id, item.kind, tuple(item.locations), item.asset,
             ))

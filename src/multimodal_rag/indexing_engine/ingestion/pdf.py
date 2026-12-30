@@ -7,9 +7,9 @@ from ...core.models import Evidence, ImageArtifact, ParsedOutput, Source, Source
 from .image import png_bytes
 
 
-def parse_pdf(path: str | Path, *, ocr: bool = False, chunk_chars: int = 1600) -> ParsedOutput:
+def parse_pdf(path: str | Path, *, ocr: bool = False, chunk_chars: int = 1600, source: Source | None = None) -> ParsedOutput:
     from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
-    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.base_models import ConversionStatus, InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
     from docling_core.types.doc import PictureItem, TableItem
@@ -22,10 +22,15 @@ def parse_pdf(path: str | Path, *, ocr: bool = False, chunk_chars: int = 1600) -
     options.generate_picture_images = True
     options.images_scale = 1.5
     options.accelerator_options = AcceleratorOptions(device=AcceleratorDevice.CPU)
-    document = DocumentConverter(
+    conversion = DocumentConverter(
         format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
-    ).convert(path).document
-    source = Source.from_path(path)
+    ).convert(path)
+    if conversion.status != ConversionStatus.SUCCESS:
+        raise ValueError(f"PDF conversion failed or incomplete: {conversion.status}")
+    document = conversion.document
+    if not document.pages:
+        raise ValueError("PDF conversion returned no pages")
+    source = source or Source.from_path(path)
     evidence: list[Evidence] = []
     artifacts: list[ImageArtifact] = []
 
@@ -145,4 +150,6 @@ def parse_pdf(path: str | Path, *, ocr: bool = False, chunk_chars: int = 1600) -
                 flush_text()
             pending.append(item)
     flush_text()
+    if not artifacts and not any(item.content and item.content.strip() for item in evidence):
+        raise ValueError("PDF conversion returned no usable evidence")
     return ParsedOutput(source, evidence, artifacts)

@@ -15,6 +15,8 @@ class Settings:
 
     @classmethod
     def load(cls, path: str = "config.toml"):
-        values = tomllib.loads(Path(path).read_text())
-        values["qdrant_url"] = os.getenv("QDRANT_URL", values["qdrant_url"])
+        config = Path(path)
+        values = tomllib.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
+        if url := os.getenv("QDRANT_URL"):
+            values["qdrant_url"] = url
         return cls(**values)

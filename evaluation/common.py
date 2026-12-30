@@ -1,6 +1,8 @@
 """Shared corpus identity and evidence units for the Part 5 runs."""
 from dataclasses import replace
 import json
+import os
+import re
 from pathlib import Path
 
 from multimodal_rag import RAGEngine
@@ -9,15 +11,24 @@ from multimodal_rag.core.config import Settings
 from prepare import ROOT
 
 
+def run_root():
+    name = os.getenv("RAG_EVAL_RUN", "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", name):
+        raise ValueError("Set RAG_EVAL_RUN to a fresh run name using letters, numbers, hyphens or underscores")
+    return ROOT / "runs" / name
+
+
 def load_run(dataset):
     if dataset not in {"mixed", "arxiv", "quality"}:
         raise ValueError(f"Unknown dataset: {dataset}")
-    root = ROOT / dataset
-    query_path = Path("evaluation/mixed_queries.json") if dataset != "arxiv" else root / "queries.json"
+    run = run_root()
+    root = run / dataset
+    query_path = Path("evaluation/mixed_queries.json") if dataset != "arxiv" else ROOT / dataset / "queries.json"
     queries = json.loads(query_path.read_text(encoding="utf-8"))
     if dataset == "quality":
         queries.extend(json.loads(Path("evaluation/quality_queries.json").read_text(encoding="utf-8")))
-    engine = RAGEngine(replace(Settings.load(), data_root=str(ROOT), namespace=f"part5_{dataset}_v1"))
+    namespace = f"part5_{dataset}_{run.name}"
+    engine = RAGEngine(replace(Settings.load(), data_root=str(run), namespace=namespace))
     return root, queries, engine
 
 

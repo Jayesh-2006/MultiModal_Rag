@@ -31,7 +31,6 @@ from ui.knowledge_bases import (
 
 DEMO_ROOT = Path("data/part55").absolute()
 MODES: tuple[SearchMode, ...] = ("auto", "hybrid", "text", "sparse", "code", "visual")
-STRATEGIES = {"gemini": "Gemini semantic routing", "adaptive": "Adaptive with Gemini escalation"}
 QDRANT_ERRORS = (ResponseHandlingException, UnexpectedResponse)
 QDRANT_HELP = "Check that the Qdrant service is running, then retry."
 
@@ -382,25 +381,8 @@ def show_trace(result: ResearchResult, evidence: dict[str, tuple[Source, Evidenc
         st.text(f"Retrieval hops · {len(result.hops)}")
         st.text(f"Gemini calls · {result.calls}")
         if diagnostics := result.diagnostics:
-            st.text(f"Strategy · {STRATEGIES[diagnostics.strategy]}")
-            st.text(f"Routing decision · {diagnostics.decision}")
-            st.text(f"Initial Gemini planning · {'Invoked' if diagnostics.initial_planning else 'Bypassed'}")
             st.text(f"Planning calls · {diagnostics.planning_calls}")
             st.text(f"Execution latency · {diagnostics.total_seconds:.2f} s")
-            if diagnostics.replan_reason:
-                st.text(f"Replanning reason · {diagnostics.replan_reason}")
-            if diagnostics.local_seconds is not None:
-                st.text(f"Local prediction latency · {diagnostics.local_seconds * 1000:.1f} ms")
-            if prediction := diagnostics.prediction:
-                st.markdown("**Local intent prediction**")
-                st.text(f"Complexity · {prediction.complexity}")
-                st.text(f"Evidence kind · {prediction.kind}")
-                st.text(f"Predicted routes · {', '.join(prediction.routes) or 'None'}")
-                st.text(f"Prediction reason · {prediction.reason}")
-                st.text(
-                    f"Similarity {prediction.similarity:.3f} · Route margin {prediction.route_margin:.3f}"
-                    f" · Complexity margin {prediction.complexity_margin:.3f}"
-                )
         for number, hop in enumerate(result.hops, 1):
             st.markdown(f"**Hop {number}**")
             st.text(hop.query)
@@ -541,8 +523,6 @@ def research_tab(engine: RAGEngine, indexed: int, source_ids: tuple[str, ...] | 
         st.info("Research requires GEMINI_API_KEY in the Compose environment. Search is available without it.")
     with st.form("research"):
         question = st.text_area("Research question", max_chars=512, height=100)
-        with st.expander("Advanced settings"):
-            strategy = st.selectbox("Research strategy", ("adaptive", "gemini"), format_func=STRATEGIES.__getitem__)
         run = st.form_submit_button("Run research", type="primary", disabled=not indexed)
     if run:
         if not question.strip():
@@ -550,7 +530,7 @@ def research_tab(engine: RAGEngine, indexed: int, source_ids: tuple[str, ...] | 
         else:
             try:
                 with st.spinner("Researching and checking citations…"):
-                    result = engine.research(question, strategy=strategy, source_ids=source_ids)
+                    result = engine.research(question, source_ids=source_ids)
                     evidence = research_evidence(engine, result)
                 st.session_state.research_result = (question.strip(), result, evidence)
             except Exception as error:

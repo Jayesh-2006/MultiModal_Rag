@@ -14,8 +14,9 @@ ARXIV = "vidore/arxivqa_test_subsampled"
 REVISION = "b8a106812c8682bab08935cf5d1b4566c82562de"
 
 
-def save_json(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+def save_json(path, data, *, exclusive=False):
+    with path.open("x" if exclusive else "w", encoding="utf-8") as stream:
+        stream.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def prepare_public():

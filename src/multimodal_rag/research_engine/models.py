@@ -9,8 +9,6 @@ from ..core.models import Source, SourceLocation
 from ..retrieval_engine.models import SearchMode
 from ..retrieval_engine.routes import ROUTE_SPACES, Route
 
-ResearchStrategy = Literal["gemini", "adaptive"]
-QueryComplexity = Literal["direct", "independent", "dependent", "uncertain"]
 EvidenceKind = Literal["general", "document", "code", "visual", "table"]
 
 
@@ -77,30 +75,9 @@ class Hop:
 
 
 @dataclass(frozen=True)
-class IntentPrediction:
-    routes: tuple[Route, ...]
-    kind: EvidenceKind
-    complexity: QueryComplexity
-    similarity: float
-    route_margin: float
-    complexity_margin: float
-    reason: str
-
-    @property
-    def use_local(self) -> bool:
-        return self.reason == "direct_agreement"
-
-
-@dataclass(frozen=True)
 class ResearchDiagnostics:
-    strategy: ResearchStrategy
-    decision: str
-    prediction: IntentPrediction | None
-    local_seconds: float | None
     total_seconds: float
-    initial_planning: bool
     planning_calls: int
-    replan_reason: str | None = None
 
 
 @dataclass(frozen=True)

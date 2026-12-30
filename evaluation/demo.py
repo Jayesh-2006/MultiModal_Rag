@@ -1,13 +1,14 @@
 """Show independent retrieval and cited cross-modal research on the original corpus."""
+import json
 from pathlib import Path
 
-from multimodal_rag import ResearchLimits
-
-from common import load_run
-from prepare import prepare_mixed
+from multimodal_rag import RAGEngine, ResearchLimits
+from prepare import ROOT, prepare_mixed
 
 prepare_mixed()
-root, cases, engine = load_run("mixed")
+root = ROOT / "mixed"
+cases = json.loads(Path("evaluation/mixed_queries.json").read_text(encoding="utf-8"))
+engine = RAGEngine().with_namespace("part5_demo")
 index_result = engine.index(root / "corpus")
 if index_result.failures:
     raise RuntimeError(index_result.failures)

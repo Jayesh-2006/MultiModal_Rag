@@ -2,12 +2,12 @@
 from collections import Counter
 from hashlib import sha256
 import json
-from pathlib import Path
 from statistics import mean, median
 
+from common import run_root
 from prepare import ROOT, save_json
 
-STRATEGIES = ("rules", "gemini", "adaptive", "single")
+STRATEGIES = ("gemini", "single")
 
 
 def median_or_none(values):
@@ -57,24 +57,16 @@ def summarize_strategy(rows, audit):
         successful = [call["seconds"] for row in rows for call in row["calls"]
                       if call["stage"] == stage and not call.get("error")]
         stats[f"{stage.lower()}_median_seconds"] = median_or_none(successful)
-    if rows and rows[0]["strategy"] == "adaptive":
-        diagnostics = [row["result"]["diagnostics"] for row in returned]
-        bypasses = [row for row in returned if not row["result"]["diagnostics"]["initial_planning"]]
-        stats["bypassed_initial_planning"] = [row["id"] for row in bypasses]
-        stats["replanned_after_bypass"] = [row["id"] for row in bypasses
-                                           if row["result"]["diagnostics"]["replan_reason"]]
-        stats["warm_local_median_seconds"] = median_or_none(
-            [diag["local_seconds"] for diag in diagnostics if diag["local_seconds"] is not None])
     return stats
 
 
 def main():
     report = {}
     research = {}
-    audit_path = Path("evaluation/citation_audit.json")
-    audit = json.loads(audit_path.read_text(encoding="utf-8")) if audit_path.exists() else {}
-    for dataset in ("mixed", "arxiv"):
-        root = ROOT / dataset
+    for dataset in ("mixed", "arxiv", "quality"):
+        root = run_root() / dataset
+        if not (root / "retrieval.json").exists():
+            continue
         index = json.loads((root / "index.json").read_text())
         retrieval = json.loads((root / "retrieval.json").read_text())
         report[dataset] = {"index": index, "retrieval": retrieval["summary"],
@@ -92,39 +84,44 @@ def main():
                          for key in row["gold"]}
                 report[dataset]["query_relevant_ranks"].setdefault(row["id"], {})[row["mode"]] = ranks
         if dataset == "arxiv":
-            queries = json.loads((root / "queries.json").read_text(encoding="utf-8"))
+            queries = json.loads((ROOT / dataset / "queries.json").read_text(encoding="utf-8"))
             report[dataset]["sample"] = [{key: case[key] for key in ("id", "gold", "original_image", "sha256")}
                                         for case in queries]
-    for strategy in STRATEGIES:
-        path = ROOT / "mixed" / f"research_{strategy}.jsonl"
-        if not path.exists():
-            continue
-        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-        primary = summarize_strategy(rows, audit.get(strategy, {}))
-        retry_path = ROOT / "mixed" / f"research_{strategy}_retry.jsonl"
-        by_id = {row["id"]: row for row in rows}
-        if retry_path.exists():
-            retries = [json.loads(line) for line in retry_path.read_text(encoding="utf-8").splitlines()]
-            retry_stats = summarize_strategy(retries, audit.get(strategy, {}))
-            for row in retries:
-                if not row["error"]:
-                    by_id[row["id"]] = row
-            research[strategy] = {
-                "first_pass": primary, "retry_pass": retry_stats,
-                "after_retry": summarize_strategy(list(by_id.values()), audit.get(strategy, {})),
-            }
-        else:
-            research[strategy] = {"first_pass": primary}
-        research[strategy]["cases"] = [{
-            "id": row["id"], "answer": row["answer"], "error": row["error"],
-            "retrieved_recall": row["retrieved_recall"], "supplied_recall": row["supplied_recall"],
-            "cited_recall": row["cited_recall"], "cited_units": [ref["unit"] for ref in row["citations"]],
-            "routes": [hop["routes"] for hop in row["searches"]],
-            "diagnostics": (row["result"] or {}).get("diagnostics"),
-        } for row in by_id.values()]
+    for dataset in ("mixed", "quality"):
+        root = run_root() / dataset
+        audit_path = root / "citation_audit.json"
+        audit = json.loads(audit_path.read_text(encoding="utf-8")) if audit_path.exists() else {}
+        research[dataset] = {}
+        for strategy in STRATEGIES:
+            path = root / f"research_{strategy}.jsonl"
+            if not path.exists():
+                continue
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            primary = summarize_strategy(rows, audit.get(strategy, {}))
+            retry_path = root / f"research_{strategy}_retry.jsonl"
+            by_id = {row["id"]: row for row in rows}
+            if retry_path.exists():
+                retries = [json.loads(line) for line in retry_path.read_text(encoding="utf-8").splitlines()]
+                retry_stats = summarize_strategy(retries, audit.get(strategy, {}))
+                for row in retries:
+                    if not row["error"]:
+                        by_id[row["id"]] = row
+                research[dataset][strategy] = {
+                    "first_pass": primary, "retry_pass": retry_stats,
+                    "after_retry": summarize_strategy(list(by_id.values()), audit.get(strategy, {})),
+                }
+            else:
+                research[dataset][strategy] = {"first_pass": primary}
+            research[dataset][strategy]["cases"] = [{
+                "id": row["id"], "answer": row["answer"], "error": row["error"],
+                "retrieved_recall": row["retrieved_recall"], "supplied_recall": row["supplied_recall"],
+                "cited_recall": row["cited_recall"], "cited_units": [ref["unit"] for ref in row["citations"]],
+                "routes": [hop["routes"] for hop in row["searches"]],
+                "diagnostics": (row["result"] or {}).get("diagnostics"),
+            } for row in by_id.values()]
     report["research"] = research
-    save_json(ROOT / "summary.json", report)
-    print(f"Wrote {ROOT / 'summary.json'}")
+    save_json(run_root() / "summary.json", report, exclusive=True)
+    print(f"Wrote {run_root() / 'summary.json'}")
 
 
 if __name__ == "__main__":
