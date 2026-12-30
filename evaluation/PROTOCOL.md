@@ -36,3 +36,21 @@ Citation evaluation checks each final reference against the exact final generati
 ## Resource measurements
 
 Report end-to-end index time with cached model weights and a fresh process, committed sources/pages/evidence, exact Qdrant point counts, stored filesystem bytes, Qdrant collection bytes when available, and PyTorch peak allocated and reserved CUDA MiB. Peaks cover the app process and exclude desktop and other processes. Model load and first search are timed together separately from warm queries. End-to-end medians reflect successful requests and include network and provider work. Raw results and source images live under ignored `data/part5`. Model revisions and compact metrics are retained with the report.
+
+## Correctness and retrieval quality comparison
+
+Use a separate synthetic index for the extended corpus. The seven added cases cover plain text, PDF prose, a scanned project list and figure, named code, a named abstention and two named sources. The 15 answerable cases contribute to recall. The two unanswerable cases require research to assess abstention.
+
+```powershell
+docker compose run --rm app python evaluation/prepare.py quality
+docker compose run --rm app python evaluation/retrieval.py index quality
+docker compose run --rm app python evaluation/retrieval.py compare quality
+docker compose run --rm app python evaluation/retrieval.py rerank quality
+docker compose run --rm app python evaluation/research.py synthetic
+```
+
+The comparison records up to 30 hits and deduplicates source or page units for ranking metrics. Supplied recall uses packets packed from the first four actual hits. Inspect packet kinds separately for within-page failures. Plain RRF and modality reservation reorder the same hybrid candidates. The optional CPU reranker scores only nonvisual text and code slots using the pinned MiniLM checkpoint. Its timing excludes model download and initialization. Peak RSS measures the process high-water mark. The synthetic live command generates two new sources and compares default, adaptive and single-hop research on one mixed question, then checks a missing fact. It sends only those generated inputs to Gemini.
+
+For a historical comparison, use the source tree from commit `4b3f4e4` on the original eight-file index. Run `evaluation/retrieval.py compare NAMESPACE LABEL` with the matching SDK source on `PYTHONPATH`. Use distinct namespaces and labels for the two runs. The comparison file records the active namespace and per-case rankings.
+
+For an offline research replay, use `evaluation/research.py replay NAMESPACE LABEL CASE_ID` with the recorded `data/part5/mixed/research_gemini.jsonl` trace. Set `GEMINI_API_KEY=offline` for this command. The harness replaces generation with recorded structured responses and writes the new packet trace under a separate label. A replay tests evidence availability and termination. It cannot measure how a model would respond to changed evidence.

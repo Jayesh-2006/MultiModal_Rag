@@ -17,6 +17,7 @@ class ManifestEntry:
     status: Literal["pending", "indexed", "removing"]
     evidence: dict[str, str] = field(default_factory=dict)
     profiles: dict[str, EmbeddingProfile] = field(default_factory=dict)
+    generation: str | None = None
 
 
 def _read_entry(source_id: str, data: dict) -> ManifestEntry:
@@ -34,13 +35,19 @@ def _read_entry(source_id: str, data: dict) -> ManifestEntry:
     if status not in ("pending", "indexed", "removing"):
         raise ValueError("invalid indexing status")
 
+    generation = data.get("generation")
+    if generation is not None and (not isinstance(generation, str) or str(UUID(generation)) != generation):
+        raise ValueError("Invalid source generation")
+    directory = PurePosixPath("sources", source_id)
+    if generation:
+        directory /= generation
     evidence = data["evidence"]
     if not isinstance(evidence, dict):
         raise ValueError("evidence must map UUIDs to relative JSON paths")
     for evidence_id, relative in evidence.items():
         path = PurePosixPath(relative)
         if (str(UUID(evidence_id)) != evidence_id or path.is_absolute() or ".." in path.parts
-                or path != PurePosixPath("sources", source_id, f"{evidence_id}.json")):
+                or path != directory / f"{evidence_id}.json"):
             raise ValueError("invalid evidence UUID or relative JSON path")
 
     if not isinstance(data["profiles"], dict):
@@ -55,7 +62,7 @@ def _read_entry(source_id: str, data: dict) -> ManifestEntry:
                 or (profile.dimensions != 0 if space == "sparse" else profile.dimensions < 1)):
             raise ValueError(f"invalid embedding profile for {space!r}")
         profiles[space] = profile
-    return ManifestEntry(source, pipeline, status, evidence, profiles)
+    return ManifestEntry(source, pipeline, status, evidence, profiles, generation)
 
 
 class Manifest:

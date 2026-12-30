@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -16,6 +17,19 @@ class AssetStore:
         if Path(relative).is_absolute() or not path.is_relative_to(self.root) or path == self.root:
             raise ValueError("Asset path must stay inside the data root")
         return path
+
+    @contextmanager
+    def snapshot(self, *, writer: bool = False):
+        """Hold a namespace snapshot while its manifest and artifacts are in use."""
+        import fcntl
+
+        with self.path(".writer.lock").open("a+b") as lock:
+            mode = fcntl.LOCK_EX | fcntl.LOCK_NB if writer else fcntl.LOCK_SH
+            try:
+                fcntl.flock(lock, mode)
+            except BlockingIOError:
+                raise RuntimeError("Index is in use by another reader or writer") from None
+            yield
 
     def write(self, relative: str, data: bytes) -> str:
         path = self.path(relative)

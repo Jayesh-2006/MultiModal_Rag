@@ -10,7 +10,11 @@ def parse_text(path: str | Path, count: Callable[[str], int] = len, limit: int =
     if limit < 1:
         raise ValueError("Chunk budget must be positive")
     source = Source.from_path(path)
-    text = Path(path).read_text(encoding="utf-8")
+    with Path(path).open(encoding="utf-8", newline="") as file:
+        text = file.read()
+    line_offsets = [0]
+    for line in text.splitlines(keepends=True):
+        line_offsets.append(line_offsets[-1] + len(line))
     evidence = []
     start = 1
     lines = []
@@ -21,7 +25,8 @@ def parse_text(path: str | Path, count: Callable[[str], int] = len, limit: int =
         if lines and "".join(lines).strip():
             content = "".join(lines)
             evidence.append(Evidence(stable_id(source.id, f"lines:{start}:{end}"), source.id, "text", content,
-                                     [SourceLocation(lines=(start, end))], metadata={"heading": heading}))
+                                     [SourceLocation(lines=(start, end))],
+                                     metadata={"heading": heading, "offsets": [line_offsets[start - 1], line_offsets[end]]}))
 
     for number, line in enumerate(text.splitlines(keepends=True), 1):
         fence = line.lstrip().startswith(("```", "~~~")) and source.kind == ".md"
@@ -52,7 +57,8 @@ def parse_text(path: str | Path, count: Callable[[str], int] = len, limit: int =
                 evidence.append(Evidence(
                     stable_id(source.id, f"line:{number}:{offset}:{end}"), source.id, "text",
                     line[offset:end], [SourceLocation(lines=(number, number))],
-                    metadata={"heading": heading},
+                    metadata={"heading": heading, "offsets": [line_offsets[number - 1] + offset,
+                                                                line_offsets[number - 1] + end]},
                 ))
                 offset = end
             continue

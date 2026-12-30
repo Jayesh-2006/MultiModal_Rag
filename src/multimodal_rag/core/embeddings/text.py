@@ -27,6 +27,34 @@ class TextEncoder:
                                 {"normalized": True, "query_prefix": self.query_prefix,
                                  "max_tokens": model.max_seq_length})
 
+    def document_spans(self, text: str) -> list[tuple[int, int]]:
+        """Split only oversized inputs, retaining exact character boundaries."""
+        tokenizer = self.model.tokenizer
+        budget = self.model.max_seq_length - tokenizer.num_special_tokens_to_add()
+        spans = []
+        start = 0
+        while start < len(text):
+            remaining = text[start:]
+            offsets = tokenizer(remaining, add_special_tokens=False, truncation=False,
+                                return_offsets_mapping=True)["offset_mapping"]
+            if len(offsets) <= budget:
+                spans.append((start, len(text)))
+                break
+            end = offsets[budget][0]
+            boundary = remaining.rfind("\n", end // 2, end)
+            if boundary < 0:
+                boundary = remaining.rfind(" ", end // 2, end)
+            if boundary > 0:
+                end = boundary + 1
+            # A partial word can tokenize differently from its original prefix.
+            while end and len(tokenizer.encode(remaining[:end], truncation=False)) > self.model.max_seq_length:
+                end //= 2
+            if not end:
+                raise ValueError("Encoder cannot fit one input character")
+            spans.append((start, start + end))
+            start += end
+        return spans
+
     def _encode(self, texts: list[str], prefix: str) -> list[Embedding]:
         import torch
         if not texts:

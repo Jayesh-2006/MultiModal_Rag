@@ -109,3 +109,41 @@ Provider-stage medians use successful attempts and include network and response 
 The runnable demo ranked `relay.py`, `wiring.png` and `capacity.pdf` first on independent code, visual and text searches, respectively. It then used the wiring image to identify Sable, page 1 of the capacity ledger for 72 crates, and lines 1–4 of `relay.py` for the threshold of 37. The final comparison sentence cited only the code reference in the demo run. The preceding capacity sentence carried the ledger citation. This citation-completeness gap is outside the benchmark table.
 
 The bounded samples support independent visual retrieval for scientific figures and show that semantic routing can recover implicit modality cues. They also expose shared-budget displacement, within-page evidence selection and plan-kind validation as practical limits. Adaptive escalation prevented a plausible code-route miss on this corpus while recording zero initial planning bypasses. Keep default Gemini research and treat both datasets as small diagnostics. The existing Compose test suite passed all 11 tests. [Reproduction commands and SDK demo](../README.md#reproduce-the-evaluation)
+
+## Correctness and retrieval quality follow-up
+
+The [PDF incident report](RESEARCH_FAILURE.md) documents the earlier heading, named-source and render-citation failures that informed the regression tests.
+
+The following measurements are separate from the historical results above. The Part 1 comparison used commit `4b3f4e4` and its isolated eight-file index. The new index used the same inputs and a different namespace. Both ran the same ten questions, nine with labeled evidence. Hybrid retrieval retained the same scores. For the Tern capacity question, the old automatic context contained four prose packets. The new context contained those four packets and the table with the value 54. Page recall alone missed this improvement.
+
+| Run | Recall@1 | Recall@4 | Recall@10 | MRR@10 | nDCG@10 | Supplied recall | Median search |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Part 1 auto | .481 | .648 | .648 | .722 | .635 | .648 | 199 ms |
+| Current auto | .481 | .648 | .648 | .722 | .635 | .648 | 242 ms |
+| Part 1 hybrid | .481 | .759 | .926 | .754 | .737 | .648 | 646 ms |
+| Current hybrid | .481 | .759 | .926 | .754 | .737 | .648 | 650 ms |
+| Extended auto before scan fallback | .589 | .722 | .722 | .767 | .714 | .722 | 270 ms |
+| Extended auto after scan fallback | .656 | .789 | .789 | .833 | .781 | .789 | 240 ms |
+| Extended hybrid | .656 | .856 | .956 | .852 | .842 | .789 | 589 ms |
+| Extended plain RRF | .656 | .856 | .956 | .852 | .842 | .789 | Replayed |
+| Extended modality reservation | .722 | .856 | .956 | .897 | .876 | .789 | Replayed |
+
+The extended corpus added a text file with an oversized line and a scanned PDF to the original eight. The index contained 17 evidence records and 16 points. It took 40.8 seconds for ten sources, or 0.245 sources per second. The final eight-file run with prepublication readback took 40.8 seconds, or 0.196 sources per second. Both used 2,889 MiB peak allocated GPU memory and 3,766 MiB reserved. The extended index process peaked at 3,793 MiB RSS and the final eight-file run at 3,498 MiB. These single runs include model loading.
+
+The CPU MiniLM cross-encoder obtained .722 Recall@1, .856 Recall@4, .897 MRR and .876 nDCG on the extended set. It added 30.8 ms median scoring time and reached 2,655 MiB peak process RSS. Both reranking experiments improved shallow order without increasing four-hit coverage. They remain experiments. The original nine answerable cases favored the lexical boost over plain RRF at rank one (.481 versus .370). The existing fusion policy remains the default.
+
+The named scan fallback recovered a previously missed PDF. A question naming only one file while asking implicitly about other sources can still restrict automatic and hybrid search too narrowly. The mixed question that names `relay.py` retrieved only that file. The expanded test's separate named-pair case recovered both named files.
+
+### Live synthetic research
+
+Gemini 3.1 Flash Lite received a newly generated blue square and a note with a closing time of 16:30. Each strategy returned both facts with supporting image and text references. All six citation occurrences resolved to the supplied packets and matched the generated sources. Retrieved, supplied and cited recall were each 1.0 for all three runs. The missing telephone number produced a correct abstention in two hops and two calls, taking 3.76 seconds. The provider received no existing mixed-corpus files in this live check.
+
+| Strategy | Hops | Calls | Time | Outcome |
+| --- | ---: | ---: | ---: | --- |
+| Default | 2 | 3 | 4.42 s | Correct |
+| Adaptive | 2 | 3 | 7.53 s | Correct after ambiguous-intent escalation |
+| Single hop | 1 | 2 | 6.40 s | Correct |
+
+These four requests consumed ten provider calls. The sample is too small to infer a strategy advantage. Citation support here was checked against the generated facts. Structural reference validation alone cannot establish semantic support. [Comparison protocol](PROTOCOL.md#correctness-and-retrieval-quality-comparison)
+
+The offline Tern replay used the recorded plan and two insufficient drafts. Both versions made three scripted calls, retrieved and supplied the labeled page, and abstained with zero cited recall. The table was absent from both original drafts' inputs and present in both new inputs. The replay took 13.78 seconds on Part 1 and 11.09 seconds on the new index, including cold model loading. This measures evidence availability with fixed decisions.

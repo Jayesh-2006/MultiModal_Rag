@@ -1,6 +1,7 @@
 /.venv/
 /.uv-cache/
 /.cache/
+/.pytest_cache/
 /data/
 /dist/
 __pycache__/

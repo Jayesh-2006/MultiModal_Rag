@@ -1,0 +1,9 @@
+[
+  {"id":"plain","group":"plain text","question":"When does the observatory open in notice.txt?","gold":["notice.txt"],"answer":"07:15"},
+  {"id":"prose","group":"PDF prose","question":"Where does capacity.pdf say relay thresholds are discussed?","gold":["capacity.pdf#1"],"answer":"The operating handbook."},
+  {"id":"scan","group":"scanned PDF","question":"Which projects are listed in portfolio.pdf?","gold":["portfolio.pdf#1"],"answer":"Cedar Beacon and Quartz Survey."},
+  {"id":"figure","group":"PDF figure","question":"What color is the circle in portfolio.pdf?","gold":["portfolio.pdf#1"],"answer":"Green."},
+  {"id":"named","group":"named code","question":"What does reserve_needed return in relay.py at a depth of 36?","gold":["relay.py"],"answer":"False."},
+  {"id":"missing","group":"named abstention","question":"What phone number does notice.txt give for the observatory?","gold":[],"answer":null},
+  {"id":"named_pair","group":"multiple named sources","question":"Compare the opening time in notice.txt with the weekly closing time in audit.md.","gold":["notice.txt","audit.md"],"answer":"07:15 and Thursday at 18:00 UTC."}
+]

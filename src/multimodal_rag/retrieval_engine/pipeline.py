@@ -143,8 +143,11 @@ class RetrievalPipeline:
     ) -> list[SearchHit]:
         entries = restrict_sources(indexed_entries(assets), source_ids)
         content_query, named = named_sources(query, entries)
+        routes = routes_for(query, mode)
+        if mode == "auto" and named and available_routes(named) == ("visual",):
+            routes = ("visual",)
         return self.search_routes(
-            content_query, routes_for(query, mode), entries=named or entries, assets=assets, vectors=vectors,
+            content_query, routes, entries=named or entries, assets=assets, vectors=vectors,
             rerank=mode in {"auto", "hybrid"}, limit=limit, candidate_limit=candidate_limit,
         )
 
@@ -170,7 +173,7 @@ class RetrievalPipeline:
             pages: dict[str, list[Evidence]] = {}
             for path in entry.evidence.values():
                 item = read(path)
-                if item.kind in {"text", "figure", "table"} and item.content:
+                if item.kind in {"text", "figure", "table"} and (item.content or item.asset):
                     page_id = _page_id(item, entry)
                     if page_id is not None and any(location.bounds for location in item.locations):
                         pages.setdefault(page_id, []).append(item)
@@ -181,7 +184,7 @@ class RetrievalPipeline:
             return self._encode[space](query)
 
         groups: dict[str, dict[Route, RouteMatch]] = {}
-        matched_regions: dict[str, list[Evidence]] = {}
+        matched_regions: dict[str, list[tuple[Route, RouteMatch]]] = {}
         batches: dict[str, dict[Route, tuple[Embedding, Collection[str]]]] = {}
         for route in routes:
             space = query_space(route)
@@ -199,19 +202,25 @@ class RetrievalPipeline:
 
         results_by_route = {}
         for collection, requests in batches.items():
-            responses = vectors.query_batch(collection, list(requests.values()), limit=candidate_limit)
+            responses = vectors.query_batch(
+                collection, list(requests.values()), limit=candidate_limit,
+                generations={key: entry.generation for key, entry in entries.items()},
+            )
             results_by_route.update(zip(requests, responses, strict=True))
 
         for route in routes:
             for rank, row in enumerate(results_by_route.get(route, ()), start=1):
                 entry = entries[row.payload["source_id"]]
-                if (path := entry.evidence.get(str(row.id))) is None:
+                if row.payload.get("generation") != entry.generation:
+                    continue
+                if (path := entry.evidence.get(row.payload.get("id", str(row.id)))) is None:
                     continue
                 evidence = read(path)
                 key = _page_id(evidence, entry) or evidence.id
-                groups.setdefault(key, {}).setdefault(route, RouteMatch(evidence, rank, row.score))
+                match = RouteMatch(evidence, rank, row.score)
+                groups.setdefault(key, {}).setdefault(route, match)
                 if key != evidence.id:
-                    matched_regions.setdefault(key, []).append(evidence)
+                    matched_regions.setdefault(key, []).append((route, match))
 
         terms = query_terms(query)
         results = []
@@ -222,11 +231,18 @@ class RetrievalPipeline:
             if page and "visual" in matches:
                 regions = regions_by_page(entry.source.id).get(key, [])
             else:
-                regions = matched_regions.get(key, [])
+                regions = [match.evidence for _, match in matched_regions.get(key, ())]
             selected, coverage = _select_evidence(matches, page, regions, terms)
             fused = reciprocal_rank_fusion(matches.values())
             reranked = fused * (1 + 0.25 * coverage) if rerank else fused
-            results.append(SearchHit(selected, entry.source, page, matches, fused, reranked, coverage))
+            candidates = ()
+            if page:
+                candidates = tuple(sorted(
+                    regions_by_page(entry.source.id).get(key, ()),
+                    key=lambda item: -term_coverage(terms, item.content),
+                ))
+            results.append(SearchHit(selected, entry.source, page, matches, fused, reranked, coverage,
+                                     regions=candidates, region_matches=tuple(matched_regions.get(key, ()))))
 
         ranked = sorted(results, key=lambda hit: (-hit.rerank_score, -hit.fusion_score, hit.evidence.id))[:limit]
         if not include_following_regions:

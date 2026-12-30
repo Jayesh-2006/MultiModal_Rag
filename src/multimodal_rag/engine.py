@@ -64,7 +64,12 @@ class RAGEngine:
 
     def inspect(self, path: str | Path) -> SourceInspection | None:
         """Read a source's manifest entry and committed evidence."""
-        return self._indexing.inspect(path)
+        with self.assets.snapshot():
+            return self._indexing.inspect(path)
+
+    def check_integrity(self, *, repair: bool = False) -> dict[str, str]:
+        """Report unresolved source problems, optionally repairing from originals."""
+        return self._indexing.check_integrity(repair=repair)
 
     def stats(self) -> dict[str, int]:
         """Count sources by status and committed evidence records."""
@@ -75,10 +80,11 @@ class RAGEngine:
         source_ids: Collection[str] | None = None,
     ) -> list[SearchHit]:
         """Retrieve ranked evidence from the committed index or the selected source IDs."""
-        return self._retrieval.search(
-            query, assets=self.assets, vectors=self.vectors, mode=mode, limit=limit,
-            candidate_limit=candidate_limit, source_ids=source_ids,
-        )
+        with self.assets.snapshot():
+            return self._retrieval.search(
+                query, assets=self.assets, vectors=self.vectors, mode=mode, limit=limit,
+                candidate_limit=candidate_limit, source_ids=source_ids,
+            )
 
     def research(
         self, question: str, *, limits: ResearchLimits = ResearchLimits(), strategy: ResearchStrategy = "gemini",
@@ -87,8 +93,9 @@ class RAGEngine:
         """Generate cited claims or abstain, optionally limiting every hop to selected source IDs."""
         if strategy not in {"gemini", "adaptive"}:
             raise ValueError(f"Unknown research strategy: {strategy!r}")
-        return research(
-            question, retrieval=self._retrieval, assets=self.assets, vectors=self.vectors,
-            client=Gemini(self._settings), limits=limits, strategy=strategy, predictor=self._intent,
-            source_ids=source_ids,
-        )
+        with self.assets.snapshot():
+            return research(
+                question, retrieval=self._retrieval, assets=self.assets, vectors=self.vectors,
+                client=Gemini(self._settings), limits=limits, strategy=strategy, predictor=self._intent,
+                source_ids=source_ids,
+            )

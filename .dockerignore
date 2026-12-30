@@ -1,6 +1,8 @@
 .git
 .venv
 .cache
+.pytest_cache
+docs
 .uv-cache
 data
 **/__pycache__

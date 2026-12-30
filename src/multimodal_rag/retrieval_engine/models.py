@@ -25,3 +25,5 @@ class SearchHit:
     rerank_score: float
     term_coverage: float
     following_regions: tuple[Evidence, ...] = ()
+    regions: tuple[Evidence, ...] = ()
+    region_matches: tuple[tuple[Route, RouteMatch], ...] = ()

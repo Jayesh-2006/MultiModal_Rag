@@ -3,7 +3,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from ..models import Evidence, Embedding, EmbeddingProfile
+from ..models import Evidence, Embedding, EmbeddingProfile, stable_id
 
 if TYPE_CHECKING:
     from qdrant_client.models import ScoredPoint
@@ -35,13 +35,21 @@ class VectorStore:
             sparse = {"sparse": m.SparseVectorParams(modifier=m.Modifier.IDF)}
         if not self.client.collection_exists(name):
             self.client.create_collection(name, vectors_config={profile.space: vector}, sparse_vectors_config=sparse)
+        self.validate_collection(profile)
+
+    def validate_collection(self, profile: EmbeddingProfile):
+        from qdrant_client import models as m
+        name = self.collection(profile.space)
         actual = self.client.get_collection(name).config.params
         stored = actual.vectors.get(profile.space)
-        if stored is None or stored.size != vector.size or stored.distance != vector.distance or stored.multivector_config != vector.multivector_config:
+        expected = m.MultiVectorConfig(comparator=m.MultiVectorComparator.MAX_SIM) if profile.space == "visual" else None
+        if (stored is None or stored.size != profile.dimensions or stored.distance != m.Distance.COSINE
+                or stored.multivector_config != expected):
             raise ValueError("Existing collection vector configuration is incompatible")
         if profile.space == "visual" and (stored.hnsw_config is None or stored.hnsw_config.m != 0):
             raise ValueError("Existing visual collection must use exact multivector scoring")
-        if sparse and (not actual.sparse_vectors or actual.sparse_vectors.get("sparse") != sparse["sparse"]):
+        sparse = m.SparseVectorParams(modifier=m.Modifier.IDF)
+        if profile.space != "visual" and (not actual.sparse_vectors or actual.sparse_vectors.get("sparse") != sparse):
             raise ValueError("Existing collection sparse configuration is incompatible")
 
     def upsert(self, evidence: Evidence, dense: Embedding, sparse: Embedding | None = None):
@@ -49,6 +57,7 @@ class VectorStore:
 
     def upsert_batch(
         self, rows: Sequence[tuple[Evidence, Embedding, Embedding | None]], *, validated: WriteProfiles,
+        generation: str | None = None,
     ):
         """Validate a collection once per indexing run and acknowledge each source batch."""
         if not rows:
@@ -60,6 +69,10 @@ class VectorStore:
         if any((d.profile, s.profile if s is not None else None) != profiles for _, d, s in rows):
             raise ValueError("Mixed embedding profiles in a write batch")
         points = [self._point(*row) for row in rows]
+        if generation:
+            for point in points:
+                point.payload["generation"] = generation
+                point.id = stable_id(generation, str(point.id))
         if space not in validated:
             self.create_or_validate(dense.profile)
             existing, _ = self.client.scroll(name, limit=1, with_payload=True, with_vectors=False)
@@ -116,6 +129,7 @@ class VectorStore:
 
     def query_batch(
         self, space: str, queries: Sequence[tuple[Embedding, Collection[str]]], *, limit: int,
+        generations: dict[str, str | None] | None = None,
     ) -> list[list["ScoredPoint"]]:
         from qdrant_client import models as m
 
@@ -139,13 +153,26 @@ class VectorStore:
 
             key = "sparse_profile" if vector_space == "sparse" else "model_profile"
             active.append((index, key, asdict(embedding.profile)))
+            source_filter = m.Filter(must=[
+                m.FieldCondition(key="source_id", match=m.MatchAny(any=list(source_ids)))
+            ])
+            if generations is not None:
+                versions = [generations[s] for s in source_ids if generations[s]]
+                legacy = [s for s in source_ids if not generations[s]]
+                choices = []
+                if versions:
+                    choices.append(m.FieldCondition(key="generation", match=m.MatchAny(any=versions)))
+                if legacy:
+                    choices.append(m.Filter(must=[
+                        m.FieldCondition(key="source_id", match=m.MatchAny(any=legacy)),
+                        m.IsEmptyCondition(is_empty=m.PayloadField(key="generation")),
+                    ]))
+                source_filter.should = choices
             requests.append(m.QueryRequest(
                 query=query, using=vector_space, limit=limit,
-                filter=m.Filter(must=[
-                    m.FieldCondition(key="source_id", match=m.MatchAny(any=list(source_ids)))
-                ]),
+                filter=source_filter,
                 params=m.SearchParams(exact=True) if space == "visual" else None,
-                with_payload=["source_id", key], with_vector=False,
+                with_payload=["source_id", "id", "generation", key], with_vector=False,
             ))
         if not requests:
             return results

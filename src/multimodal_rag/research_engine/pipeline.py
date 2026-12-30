@@ -167,6 +167,7 @@ def research(
         packets = build_context(
             state["hits"], assets, max_chars=limits.max_chars, max_images=limits.max_images,
             max_image_bytes=limits.max_image_bytes, max_packets=limits.max_packets,
+            required={need.kind for need in state["plan"].requirements},
         )
         added = tuple(p.evidence.id for p in packets if p.evidence.id not in state["supplied"])
         need = state["need"]

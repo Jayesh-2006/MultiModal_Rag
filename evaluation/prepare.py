@@ -96,8 +96,8 @@ def make_pdf(path):
     path.write_bytes(output)
 
 
-def prepare_mixed():
-    corpus = ROOT / "mixed" / "corpus"
+def prepare_mixed(dataset="mixed"):
+    corpus = ROOT / dataset / "corpus"
     corpus.mkdir(parents=True, exist_ok=True)
     files = {
         "handbook.md": "# Night Dispatch Handbook\n\n"
@@ -142,9 +142,24 @@ def prepare_mixed():
     print(f"Prepared {len(files) + 3} mixed sources", flush=True)
 
 
+def prepare_quality():
+    """Extend the synthetic corpus in a separate evaluation directory."""
+    prepare_mixed("quality")
+    corpus = ROOT / "quality" / "corpus"
+    (corpus / "notice.txt").write_text("The observatory opens at 07:15.\n" + ":" * 1200, encoding="utf-8")
+    scan = Image.new("RGB", (900, 500), "white")
+    draw = ImageDraw.Draw(scan)
+    draw.text((46, 60), "Field projects", fill="black", font=ImageFont.load_default(size=52))
+    draw.text((46, 160), "Cedar Beacon and Quartz Survey", fill="black", font=ImageFont.load_default(size=40))
+    draw.ellipse((110, 260, 270, 420), fill="green")
+    scan.save(corpus / "portfolio.pdf")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["public"]:
         prepare_public()
+    elif sys.argv[1:] == ["quality"]:
+        prepare_quality()
     elif not sys.argv[1:]:
         prepare_mixed()
     else:

@@ -66,6 +66,8 @@ def resolve_claims(draft: Draft, packets: list[Packet], plan: Plan) -> tuple[Cla
     if not draft.sufficient or draft.missing.strip() or draft.follow_up or not draft.claims:
         return ()
     by_ref = {p.ref: p for p in packets}
+    if len(by_ref) != len(packets):
+        return ()
     claims = []
     kinds = {"general"}
     for claim in draft.claims:
@@ -78,11 +80,14 @@ def resolve_claims(draft: Draft, packets: list[Packet], plan: Plan) -> tuple[Cla
                 return ()
             packet = by_ref[ref]
             item = packet.evidence
+            if item.source_id != packet.source.id or not (packet.text.strip() or packet.image):
+                return ()
             if packet.image:
                 kinds.add("visual")
-            if item.kind == "text" or (item.kind == "page" and packet.image and packet.source.kind == ".pdf"):
+            if (item.kind == "text" and packet.text.strip()) or (
+                    item.kind == "page" and packet.image and packet.source.kind == ".pdf"):
                 kinds.add("document")
-            if item.kind in {"table", "code"}:
+            if item.kind in {"table", "code"} and (packet.text.strip() or item.kind == "table" and packet.image):
                 kinds.add(item.kind)
             if item.kind in {"image", "page"} and packet.image:
                 kinds.add("table")  # A table may only be visible in a render.

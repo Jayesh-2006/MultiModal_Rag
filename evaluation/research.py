@@ -1,12 +1,15 @@
 """Run bounded SDK research and capture real route, model and citation traces."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 import json
 from pathlib import Path
 import sys
 from time import perf_counter, sleep
 from unittest.mock import patch
 
-from multimodal_rag import GenerationError, ResearchLimits
+from multimodal_rag import GenerationError, ResearchLimits, RAGEngine
+from multimodal_rag.core.config import Settings
 from multimodal_rag.research_engine.gemini import Gemini
 from multimodal_rag.retrieval_engine import pipeline as retrieval_pipeline
 
@@ -95,14 +98,88 @@ def run_case(engine, case, strategy, model):
     }
 
 
+def synthetic_live():
+    """Use only newly generated inputs for this bounded live comparison."""
+    from PIL import Image, ImageDraw
+    from prepare import ROOT
+
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        image = Image.new("RGB", (400, 400), "white")
+        ImageDraw.Draw(image).rectangle((40, 40, 360, 360), fill="blue")
+        image.save(root / "marker.png")
+        (root / "note.txt").write_text("The station closes at 16:30.\n")
+        engine = RAGEngine(replace(Settings.load(), data_root=str(root / "store"),
+                                   namespace="quality_live_" + uuid4().hex))
+        result = engine.index(root)
+        if result.failures or len(result.indexed) != 2:
+            raise RuntimeError("Synthetic indexing failed")
+        cases = [
+            dict(id="mixed", question="What color is the shape in marker.png and when does note.txt say the station closes?",
+                 gold=["marker.png", "note.txt"]),
+            dict(id="missing", question="What is the station's phone number according to note.txt?", gold=[]),
+        ]
+        model = Gemini(engine._settings).model
+        rows = []
+        for strategy, case in [("gemini", cases[0]), ("adaptive", cases[0]), ("single", cases[0]),
+                               ("gemini", cases[1])]:
+            row = run_case(engine, case, strategy, model)
+            rows.append(row)
+            print(strategy, case["id"], row["error"] or row["answer"], row["seconds"], len(row["calls"]),
+                  row["retrieved_recall"], row["supplied_recall"], row["cited_recall"], flush=True)
+            if row["error"]:
+                break
+        (ROOT / "quality").mkdir(parents=True, exist_ok=True)
+        save_json(ROOT / "quality" / "synthetic_live.json", rows)
+        for source in result.indexed:
+            engine.remove(source.path)
+        for space in ("text", "visual"):
+            engine.vectors.client.delete_collection(engine.vectors.collection(space))
+
+
+def replay(namespace, label, case_id):
+    """Replay recorded model decisions offline to compare evidence, not answer quality."""
+    root, cases, _ = load_run("mixed")
+    engine = RAGEngine(replace(Settings.load(), namespace=namespace))
+    case = next(case for case in cases if case["id"] == case_id)
+    with (root / "research_gemini.jsonl").open(encoding="utf-8") as stream:
+        trace = next(row for line in stream if (row := json.loads(line))["id"] == case_id)
+    responses = iter(trace["calls"])
+
+    def fixed(client, instruction, prompt, packets, schema):
+        call = next(responses, None)
+        if not call or call["stage"] != schema.__name__ or "response" not in call:
+            raise GenerationError("Recorded responses exhausted or incompatible")
+        return schema.model_validate(call["response"])
+
+    with patch.object(Gemini, "generate", fixed):
+        row = run_case(engine, case, "gemini", "offline-replay")
+    save_json(root / f"replay_{label}_{case_id}.json", row)
+    print(label, row["seconds"], row["error"], len(row["calls"]), row["retrieved_recall"],
+          row["supplied_recall"], row["cited_recall"],
+          [[packet["kind"] for packet in c["packets"].values()] for c in row["calls"]])
+
+
 def main():
     strategy = sys.argv[1]
+    if strategy == "replay":
+        replay(*sys.argv[2:])
+        return
+    if strategy == "synthetic":
+        synthetic_live()
+        return
+    quality = sys.argv[2:3] == ["quality"]
     retry = sys.argv[2:] == ["retry"]
-    if sys.argv[2:] and not retry:
+    if sys.argv[2:] and not retry and not quality:
         raise ValueError("Expected optional retry argument")
     if strategy not in {"rules", "gemini", "adaptive", "single"}:
         raise ValueError("Unknown research strategy")
-    root, cases, engine = load_run("mixed")
+    root, cases, engine = load_run("quality" if quality else "mixed")
+    if quality:
+        wanted = set(sys.argv[3:])
+        if not wanted or wanted - {case["id"] for case in cases}:
+            raise ValueError("Select explicit quality case IDs")
+        cases = [case for case in cases if case["id"] in wanted]
     if strategy == "rules":
         import multimodal_rag
         expected = (root.parent / "rules" / "src").resolve()
@@ -110,8 +187,8 @@ def main():
             raise ValueError("Rules baseline requires the extracted Part 4 checkpoint on PYTHONPATH")
     if strategy == "single":
         cases = [case for case in cases if case["id"] in COMPOUND]
-    if engine.stats()["indexed"] != 8:
-        raise ValueError("Expected eight indexed mixed sources")
+    if engine.stats()["indexed"] != (10 if quality else 8):
+        raise ValueError("Unexpected number of indexed sources")
     output = root / f"research_{strategy}.jsonl"
     if retry:
         failed = {row["id"] for line in output.read_text(encoding="utf-8").splitlines()
@@ -139,7 +216,8 @@ def main():
         with output.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(result, ensure_ascii=False) + "\n")
         print(strategy, case["id"], result["error"] or result["answer"], flush=True)
-        sleep(7 if retry else 4)
+        if case != cases[-1]:
+            sleep(7 if retry else 4)
 
 
 if __name__ == "__main__":

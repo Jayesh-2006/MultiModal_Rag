@@ -88,3 +88,34 @@ def test_pdf_following_regions_after_primary_hits():
         ("E1", "first", False), ("E2", "other", False), ("E3", "second", True),
     ]
     assert build_context(hits, Mock(), max_packets=2, **budgets) == packets[:2]
+
+
+def test_table_and_code_take_priority_over_unrelated_prose():
+    pdf = Source("pdf", "ledger.pdf", ".pdf", "hash")
+    page = Evidence("page", "pdf", "page", locations=[SourceLocation(page=1)])
+    prose = Evidence("prose", "pdf", "text", "Published figures", page.locations)
+    table = Evidence("table", "pdf", "table", "Sable | 72", page.locations, "page")
+    code = Source("code", "relay.py", ".py", "hash")
+    function = Evidence("function", "code", "code", "threshold = 37")
+    hits = [
+        SearchHit(prose, pdf, page, {}, 1, 1, 1, regions=(prose, table)),
+        SearchHit(function, code, None, {}, 1, 1, 1),
+    ]
+    packets = build_context(hits, Mock(), max_chars=100, max_images=0, max_image_bytes=0,
+                            max_packets=2, required={"code", "table"})
+    assert {p.evidence.id for p in packets} == {"table", "function"}
+
+
+def test_named_scan_auto_search(monkeypatch):
+    from multimodal_rag.retrieval_engine import pipeline as retrieval
+
+    source = Source("scan", "portfolio.pdf", ".pdf", "hash")
+    entry = ManifestEntry(source, "v", "indexed", profiles={"visual": EmbeddingProfile("visual", "rev", "visual", 1)})
+    monkeypatch.setattr(retrieval, "indexed_entries", lambda assets: {"scan": entry})
+    encoder = Mock()
+    search = retrieval.RetrievalPipeline(encoder, encoder, encoder, encoder)
+    monkeypatch.setattr(search, "search_routes", Mock())
+    search.search("Projects in portfolio.pdf", assets=Mock(), vectors=Mock())
+    assert search.search_routes.call_args.args == ("Projects in", ("visual",))
+    search.search("Projects in portfolio.pdf", assets=Mock(), vectors=Mock(), mode="text")
+    assert search.search_routes.call_args.args[1] == ("text",)

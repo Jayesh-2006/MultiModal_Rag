@@ -10,11 +10,13 @@ from prepare import ROOT
 
 
 def load_run(dataset):
-    if dataset not in {"mixed", "arxiv"}:
+    if dataset not in {"mixed", "arxiv", "quality"}:
         raise ValueError(f"Unknown dataset: {dataset}")
     root = ROOT / dataset
-    query_path = Path("evaluation/mixed_queries.json") if dataset == "mixed" else root / "queries.json"
+    query_path = Path("evaluation/mixed_queries.json") if dataset != "arxiv" else root / "queries.json"
     queries = json.loads(query_path.read_text(encoding="utf-8"))
+    if dataset == "quality":
+        queries.extend(json.loads(Path("evaluation/quality_queries.json").read_text(encoding="utf-8")))
     engine = RAGEngine(replace(Settings.load(), data_root=str(ROOT), namespace=f"part5_{dataset}_v1"))
     return root, queries, engine
 

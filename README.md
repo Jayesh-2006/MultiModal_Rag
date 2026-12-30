@@ -78,14 +78,17 @@ The demo uses the SDK directly. It supports separate knowledge bases, source fil
 | `search(query, *, mode="auto", limit=10)` | Return ranked evidence, source locations, and per-route scores. |
 | `research(question, *, strategy="gemini", limits=ResearchLimits())` | Return cited Markdown claims or an abstention, with a retrieval trace. |
 | `inspect(path)` and `stats()` | Read a source's indexed evidence or get counts for the active index. |
+| `check_integrity(*, repair=False)` | Report source problems by ID. With repair enabled, rebuild damaged sources from available originals and resume interrupted cleanup. |
 | `remove(path)` | Remove a source from the index while preserving its original file. |
 | `with_namespace(name)` | Open a separate index and reuse the loaded encoders. |
+
+An update writes a new generation of artifacts and vectors, checks it, then publishes the manifest entry. Search uses the committed generation. An interrupted update can be retried with `index()` or repaired with `check_integrity(repair=True)`. An unchanged file is skipped only after its stored evidence, artifacts and vectors pass inspection. A namespace allows concurrent readers or one writer.
 
 Both `search()` and `research()` accept `source_ids` to restrict retrieval to selected sources. The SDK defaults to Gemini planning. Pass `strategy="adaptive"` to let a local intent predictor route high-confidence direct questions and defer uncertain requests to Gemini planning. `ResearchLimits` controls retrieval hops, model calls, and evidence size.
 
 | Search mode | Retrieval |
 | --- | --- |
-| `auto` | Dense document search and BM25, with code and visual routes added when indicated by the query. |
+| `auto` | Dense document search and BM25, with code and visual routes added when indicated by the query. A named visual-only source uses visual retrieval. |
 | `hybrid` | All available routes, fused and reranked. |
 | `text` | Semantic document search using BGE. |
 | `sparse` | BM25 keyword search over documents and code. |
@@ -115,6 +118,8 @@ Indexing validates each collection and its embedding profiles once per indexing 
 
 Research uses a synchronous LangGraph state machine. It scopes sources, plans requirements, selects a search, retrieves evidence, packs context, generates an answer and validates citations. A missing fact can trigger a follow-up. An unsuccessful local route can reopen planning within the remaining budget. The graph ends with cited claims or an abstention. LangChain sends ordered evidence headers and images to Gemini using native JSON schemas. Pydantic validates the response strictly.
 
+Text and code retain parser boundaries wherever the embedding tokenizer fits. Oversized regions split at token-aware character offsets with source locations preserved. PDF hits retain candidate regions and their route scores for research. Context packing gives requested evidence kinds priority under tight budgets and can supply a table alongside the selected prose. Citation validation checks the supplied packet and its evidence type. Semantic support requires reviewing the cited content.
+
 ## Evaluation
 
 | Sample | Finding |
@@ -122,7 +127,7 @@ Research uses a synchronous LangGraph state machine. It scopes sources, plans re
 | 24 public ViDoRe ArxivQA figure queries | Visual search found the labeled figure at rank 1 for 22 of 24 queries. Text hybrid found 15 of 24. |
 | 9 answerable questions on the original mixed corpus | Full hybrid recovered every labeled page or file within the top five distinct results, for a Recall@5 of 1.00. |
 
-These small evaluations also showed that hybrid fusion can push a relevant code result down the ranking, and that retrieving the right PDF page can still leave a needed table value out of the answer context. [Evaluation report](evaluation/REPORT.md) · [Protocol](evaluation/PROTOCOL.md) · [Compact results](evaluation/RESULTS.json)
+The evaluation compares retrieval rankings, supplied evidence and citations. The PDF incident illustrates why a matching page can still omit the relevant table from the answer context. [Evaluation report](evaluation/REPORT.md) · [Protocol](evaluation/PROTOCOL.md) · [Compact results](evaluation/RESULTS.json) · [PDF incident](evaluation/RESEARCH_FAILURE.md)
 
 ### Reproduce the evaluation
 

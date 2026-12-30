@@ -45,6 +45,7 @@ def parse_pdf(path: str | Path, *, ocr: bool = False, chunk_chars: int = 1600) -
             artifacts.append(ImageArtifact(page_item.id, "page", png_bytes(page.image.pil_image)))
 
     pending: list[Evidence] = []
+    heading = ""
 
     def flush_text():
         if not pending:
@@ -55,7 +56,7 @@ def parse_pdf(path: str | Path, *, ocr: bool = False, chunk_chars: int = 1600) -
             "\n".join(item.content or "" for item in pending),
             [location for item in pending for location in item.locations],
             first.parent_id,
-            metadata={"labels": [item.metadata["label"] for item in pending]},
+            metadata={"labels": [item.metadata["label"] for item in pending], "heading": heading},
         ))
         pending.clear()
 
@@ -69,7 +70,7 @@ def parse_pdf(path: str | Path, *, ocr: bool = False, chunk_chars: int = 1600) -
             flush_text()
             kind = "table" if isinstance(element, TableItem) else "figure"
             content = element.export_to_markdown(doc=document) if kind == "table" else element.caption_text(document)
-            metadata = {"label": label}
+            metadata = {"label": label, "heading": heading}
             if kind == "table":
                 metadata["table"] = element.data.model_dump(mode="json")
                 metadata["embeddable"] = len(content) <= chunk_chars
@@ -109,7 +110,7 @@ def parse_pdf(path: str | Path, *, ocr: bool = False, chunk_chars: int = 1600) -
                         "table", "\n".join([*header_lines, *row_lines]),
                         row_locations or locations, item.id,
                         metadata={"row_start": first_row + 1, "row_end": last_row + 1,
-                                  "table_id": item.id, "repeated_header": bool(header_lines)},
+                                  "table_id": item.id, "repeated_header": bool(header_lines), "heading": heading},
                     ))
                     group.clear()
 
@@ -127,10 +128,16 @@ def parse_pdf(path: str | Path, *, ocr: bool = False, chunk_chars: int = 1600) -
         content = getattr(element, "text", None)
         if not content:
             continue
-        if "section_header" in label.lower() or "title" in label.lower():
+        # Docling may emit consecutive headings for a section and its first subsection.
+        # Keep them pending until there is body text, subject to the page and size limits.
+        is_heading = label in {"section_header", "title"}
+        if is_heading and any(item.metadata["label"] not in {"section_header", "title"} for item in pending):
             flush_text()
+        if is_heading:
+            heading = content
         for part_number, part in enumerate(textwrap.wrap(content, width=chunk_chars, break_long_words=False,
-                                             break_on_hyphens=False, replace_whitespace=False) or [content]):
+                                             break_on_hyphens=False, replace_whitespace=False,
+                                             drop_whitespace=False) or [content]):
             item = Evidence(stable_id(item_id, f"part:{part_number}"), source.id, "text", part, locations,
                             page_id, metadata={"label": label})
             size = sum(len(entry.content or "") + 1 for entry in pending)
