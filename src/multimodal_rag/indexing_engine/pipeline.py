@@ -7,13 +7,10 @@ import re
 from stat import S_ISDIR
 
 from ..core.config import Settings
-from ..core.embeddings.code import CodeEncoder
-from ..core.embeddings.sparse import SparseEncoder
-from ..core.embeddings.text import TextEncoder
-from ..core.embeddings.visual import VisualEncoder
+from ..core.embeddings import Encoders
 from ..core.models import Embedding, EmbeddingProfile, Evidence, ParsedOutput, Source, stable_id
 from ..core.storage.assets import AssetStore
-from ..core.storage.qdrant import VectorStore
+from ..core.storage.qdrant import VectorStore, WriteProfiles
 from .ingestion.code import parse_code
 from .ingestion.discovery import discover, is_ignored, source_type
 from .ingestion.image import parse_image
@@ -52,10 +49,7 @@ class IndexingPipeline:
             raise ValueError("Index storage directory cannot be a symbolic link")
         self.assets = AssetStore(index_root)
         self.vectors = VectorStore(settings.qdrant_url, f"{settings.namespace}_index")
-        self._text = TextEncoder() if share_encoders is None else share_encoders._text
-        self._code = CodeEncoder() if share_encoders is None else share_encoders._code
-        self._sparse = SparseEncoder() if share_encoders is None else share_encoders._sparse
-        self._visual = VisualEncoder() if share_encoders is None else share_encoders._visual
+        self.encoders = Encoders() if share_encoders is None else share_encoders.encoders
 
     def index(self, path: str | Path, *, ignore: tuple[str, ...] = (), ocr: bool = False) -> IndexResult:
         """Index a file or directory without removing missing sources."""
@@ -113,6 +107,7 @@ class IndexingPipeline:
 
     def _index_files(self, manifest: Manifest, files: list[Path], ocr: bool) -> IndexResult:
         result = IndexResult()
+        validated: WriteProfiles = {}
         for path in files:
             try:
                 source = Source.from_path(path)
@@ -141,7 +136,7 @@ class IndexingPipeline:
                 pending = ManifestEntry(source, pipeline, "pending")
                 manifest.put(pending)
                 files_kept, evidence = self._save_evidence(parsed)
-                profiles, points_kept = self._write_vectors(parsed.evidence)
+                profiles, points_kept = self._write_vectors(parsed.evidence, validated)
                 if Source.from_path(path) != source:
                     raise ValueError("Source changed during indexing. Retry indexing.")
                 self._prune(source.id, files_kept, points_kept)
@@ -170,37 +165,40 @@ class IndexingPipeline:
         files_kept.update(records.values())
         return files_kept, records
 
-    def _write_vectors(self, evidence: list[Evidence]) -> tuple[dict[str, EmbeddingProfile], dict[str, set[str]]]:
+    def _write_vectors(
+        self, evidence: list[Evidence], validated: WriteProfiles,
+    ) -> tuple[dict[str, EmbeddingProfile], dict[str, set[str]]]:
         from PIL import Image
 
         profiles: dict[str, EmbeddingProfile] = {}
         points = {space: set() for space in SPACES}
 
-        def write(item: Evidence, dense: Embedding, sparse: Embedding | None = None):
-            self.vectors.upsert(item, dense, sparse)
-            profiles[dense.profile.space] = dense.profile
-            if sparse is not None:
-                profiles["sparse"] = sparse.profile
-            points[dense.profile.space].add(item.id)
+        def write(rows: list[tuple[Evidence, Embedding, Embedding | None]]):
+            self.vectors.upsert_batch(rows, validated=validated)
+            for item, dense, sparse in rows:
+                profiles[dense.profile.space] = dense.profile
+                if sparse is not None:
+                    profiles["sparse"] = sparse.profile
+                points[dense.profile.space].add(item.id)
 
         text = [item for item in evidence if item.kind in {"text", "table", "figure"}
                 and item.content and item.content.strip() and item.metadata.get("embeddable", True)]
         code = [item for item in evidence if item.kind == "code" and item.content and item.content.strip()]
-        for items, encoder in ((text, self._text), (code, self._code)):
+        for items, encoder in ((text, self.encoders.text), (code, self.encoders.code)):
             for start in range(0, len(items), 16):
                 batch = items[start:start + 16]
                 contents = [item.content or "" for item in batch]
                 dense_rows = encoder.documents(contents)
-                sparse_rows = self._sparse.documents(contents)
-                for item, dense, sparse in zip(batch, dense_rows, sparse_rows, strict=True):
-                    write(item, dense, sparse)
+                sparse_rows = self.encoders.sparse.documents(contents)
+                write(list(zip(batch, dense_rows, sparse_rows, strict=True)))
 
         for item in evidence:
             if item.kind in {"page", "image"}:
                 if item.asset is None:
                     raise ValueError(f"No render available for {item.kind} evidence {item.id}")
                 with Image.open(BytesIO(self.assets.read(item.asset))) as image:
-                    write(item, self._visual.document(image))
+                    # Bound memory to one page's multivector, even for large PDFs.
+                    write([(item, self.encoders.visual.document(image), None)])
         return profiles, points
 
     def _source_directory(self, source_id: str) -> str:

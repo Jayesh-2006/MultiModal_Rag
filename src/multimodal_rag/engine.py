@@ -20,10 +20,9 @@ class RAGEngine:
     def __init__(self, settings: Settings | None = None):
         self._settings = settings if settings is not None else Settings.load()
         self._indexing = IndexingPipeline(self._settings)
-        self._retrieval = RetrievalPipeline(
-            self._indexing._text, self._indexing._code, self._indexing._sparse, self._indexing._visual,
-        )
-        self._intent = IntentPredictor(self._indexing._text)
+        encoders = self._indexing.encoders
+        self._retrieval = RetrievalPipeline(encoders.text, encoders.code, encoders.sparse, encoders.visual)
+        self._intent = IntentPredictor(encoders.text)
 
     def with_namespace(self, namespace: str) -> "RAGEngine":
         """Open an independent index using this engine's encoder instances and configuration.

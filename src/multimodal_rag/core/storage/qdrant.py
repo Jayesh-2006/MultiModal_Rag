@@ -1,4 +1,4 @@
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -7,6 +7,9 @@ from ..models import Evidence, Embedding, EmbeddingProfile
 
 if TYPE_CHECKING:
     from qdrant_client.models import ScoredPoint
+
+
+WriteProfiles = dict[str, tuple[EmbeddingProfile, EmbeddingProfile | None]]
 
 
 class VectorStore:
@@ -42,6 +45,37 @@ class VectorStore:
             raise ValueError("Existing collection sparse configuration is incompatible")
 
     def upsert(self, evidence: Evidence, dense: Embedding, sparse: Embedding | None = None):
+        self.upsert_batch([(evidence, dense, sparse)], validated={})
+
+    def upsert_batch(
+        self, rows: Sequence[tuple[Evidence, Embedding, Embedding | None]], *, validated: WriteProfiles,
+    ):
+        """Validate a collection once per indexing run and acknowledge each source batch."""
+        if not rows:
+            return
+        _, dense, sparse = rows[0]
+        space = dense.profile.space
+        name = self.collection(space)
+        profiles = (dense.profile, sparse.profile if sparse is not None else None)
+        if any((d.profile, s.profile if s is not None else None) != profiles for _, d, s in rows):
+            raise ValueError("Mixed embedding profiles in a write batch")
+        points = [self._point(*row) for row in rows]
+        if space not in validated:
+            self.create_or_validate(dense.profile)
+            existing, _ = self.client.scroll(name, limit=1, with_payload=True, with_vectors=False)
+            if existing:
+                payload = existing[0].payload or {}
+                if payload.get("model_profile") != asdict(dense.profile):
+                    raise ValueError("Existing collection contains a different embedding profile")
+                if sparse and payload.get("sparse_profile") != asdict(sparse.profile):
+                    raise ValueError("Existing collection contains a different sparse profile")
+            validated[space] = profiles
+        if validated[space] != profiles:
+            raise ValueError("Embedding profiles changed during indexing")
+        self.client.upsert(name, points=points, wait=True)
+
+    @staticmethod
+    def _point(evidence: Evidence, dense: Embedding, sparse: Embedding | None):
         from qdrant_client import models as m
         UUID(evidence.id)
         if dense.profile.space == "visual":
@@ -53,24 +87,18 @@ class VectorStore:
             raise ValueError("Code vectors require code evidence")
         if dense.profile.space == "text" and evidence.kind == "code":
             raise ValueError("Code evidence belongs in the code collection")
-        self.create_or_validate(dense.profile)
-        existing, _ = self.client.scroll(self.collection(dense.profile.space), limit=1, with_payload=True)
-        if existing and existing[0].payload.get("model_profile") != asdict(dense.profile):
-            raise ValueError("Existing collection contains a different embedding profile")
         if dense.indices is not None:
             raise ValueError("Dense or visual embedding required")
         vectors = {dense.profile.space: dense.values}
         if dense.profile.space != "visual":
             if sparse is None or sparse.indices is None or sparse.profile.config.get("idf") != "qdrant":
                 raise ValueError("Text and code require compatible BM25 vectors")
-            if existing and existing[0].payload.get("sparse_profile") != asdict(sparse.profile):
-                raise ValueError("Existing collection contains a different sparse profile")
             vectors["sparse"] = m.SparseVector(indices=sparse.indices, values=sparse.values)
         payload = asdict(evidence)
         payload["model_profile"] = asdict(dense.profile)
         if sparse:
             payload["sparse_profile"] = asdict(sparse.profile)
-        self.client.upsert(self.collection(dense.profile.space), points=[m.PointStruct(id=evidence.id, vector=vectors, payload=payload)], wait=True)
+        return m.PointStruct(id=evidence.id, vector=vectors, payload=payload)
 
     def read(self, space: str, evidence_id: str):
         return self.client.retrieve(self.collection(space), [evidence_id], with_vectors=True)
@@ -84,39 +112,55 @@ class VectorStore:
         limit: int,
     ) -> list["ScoredPoint"]:
         """Query a named vector for the supplied sources without modifying collections."""
+        return self.query_batch(space, [(embedding, source_ids)], limit=limit)[0]
+
+    def query_batch(
+        self, space: str, queries: Sequence[tuple[Embedding, Collection[str]]], *, limit: int,
+    ) -> list[list["ScoredPoint"]]:
         from qdrant_client import models as m
 
-        if not source_ids:
-            return []
-        vector_space = embedding.profile.space
-        query: list | m.SparseVector = embedding.values
-        if vector_space == "sparse":
-            if space not in {"text", "code"}:
-                raise ValueError("Sparse queries require a text or code collection")
-            if not embedding.indices:
-                return []
-            query = m.SparseVector(indices=embedding.indices, values=embedding.values)
-        elif vector_space != space:
-            raise ValueError("Query vector and collection spaces must match")
-
         name = self.collection(space)
-        profile_key = "sparse_profile" if vector_space == "sparse" else "model_profile"
-        hits = self.client.query_points(
-            name,
-            query=query,
-            using=vector_space,
-            query_filter=m.Filter(must=[
-                m.FieldCondition(key="source_id", match=m.MatchAny(any=list(source_ids)))
-            ]),
-            search_params=m.SearchParams(exact=True) if space == "visual" else None,
-            limit=limit,
-            with_payload=["source_id", profile_key],
-            with_vectors=False,
-        ).points
-        profile = asdict(embedding.profile)
-        if any((hit.payload or {}).get(profile_key) != profile for hit in hits):
-            raise ValueError(f"Query profile differs from stored vectors in {name}")
-        return hits
+        results = [[] for _ in queries]
+        requests = []
+        active = []
+        for index, (embedding, source_ids) in enumerate(queries):
+            if not source_ids:
+                continue
+            vector_space = embedding.profile.space
+            query = embedding.values
+            if vector_space == "sparse":
+                if space not in {"text", "code"}:
+                    raise ValueError("Sparse queries require a text or code collection")
+                if not embedding.indices:
+                    continue
+                query = m.SparseVector(indices=embedding.indices, values=embedding.values)
+            elif vector_space != space:
+                raise ValueError("Query vector and collection spaces must match")
+
+            key = "sparse_profile" if vector_space == "sparse" else "model_profile"
+            active.append((index, key, asdict(embedding.profile)))
+            requests.append(m.QueryRequest(
+                query=query, using=vector_space, limit=limit,
+                filter=m.Filter(must=[
+                    m.FieldCondition(key="source_id", match=m.MatchAny(any=list(source_ids)))
+                ]),
+                params=m.SearchParams(exact=True) if space == "visual" else None,
+                with_payload=["source_id", key], with_vector=False,
+            ))
+        if not requests:
+            return results
+        if len(requests) == 1 or space == "visual":
+            responses = [self.client.query_points(
+                name, query=request.query, using=request.using, query_filter=request.filter,
+                search_params=request.params, limit=limit, with_payload=request.with_payload, with_vectors=False,
+            ) for request in requests]
+        else:
+            responses = self.client.query_batch_points(name, requests=requests)
+        for (index, key, profile), response in zip(active, responses, strict=True):
+            if any((hit.payload or {}).get(key) != profile for hit in response.points):
+                raise ValueError(f"Query profile differs from stored vectors in {name}")
+            results[index] = response.points
+        return results
 
     def by_source(self, space: str, source_id: str):
         from qdrant_client import models as m

@@ -102,12 +102,18 @@ flowchart LR
     V --> S["Retrieve and rank"]
     A --> S
     S --> H["Ranked search hits"]
-    S --> G["Gemini research"]
-    G -.->|Plan or follow-up| S
+    G["LangGraph research"] --> S
+    S --> G
+    G --> M["Gemini via LangChain"]
+    M --> G
     G --> C["Cited answer or abstention"]
 ```
 
 Docling extracts PDF text, tables, figures, and page renders. CocoIndex splits source code. Qdrant stores dense, BM25, and visual vectors, while the filesystem holds evidence records and assets such as page renders and table crops. Visual retrieval searches its own index with MaxSim scoring, so it can surface a page even when the extracted text omits the relevant detail.
+
+Indexing validates each collection and its embedding profiles once per indexing run. It writes up to 16 text or code points together, with dense and BM25 vectors on each point. Visual inference and writes use one image or page at a time. Search batches dense and sparse requests within each collection. Exact visual MaxSim runs separately. The SDK groups PDF matches by page and applies reciprocal rank fusion to the independent route rankings.
+
+Research uses a synchronous LangGraph state machine. It scopes sources, plans requirements, selects a search, retrieves evidence, packs context, generates an answer and validates citations. A missing fact can trigger a follow-up. An unsuccessful local route can reopen planning within the remaining budget. The graph ends with cited claims or an abstention. LangChain sends ordered evidence headers and images to Gemini using native JSON schemas. Pydantic validates the response strictly.
 
 ## Evaluation
 

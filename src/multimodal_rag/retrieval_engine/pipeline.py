@@ -15,7 +15,7 @@ from ..core.storage.qdrant import VectorStore
 from ..indexing_engine.manifest import Manifest, ManifestEntry
 from .models import RouteMatch, SearchHit, SearchMode
 from .ranking import query_terms, reciprocal_rank_fusion, term_coverage
-from .routes import ROUTE_SPACES, Route, run_route
+from .routes import ROUTE_SPACES, Route, query_space
 
 _MODE_ROUTES: dict[str, tuple[Route, ...]] = {
     "hybrid": tuple(ROUTE_SPACES),
@@ -24,7 +24,6 @@ _MODE_ROUTES: dict[str, tuple[Route, ...]] = {
     "code": ("code",),
     "visual": ("visual",),
 }
-_QUERY_SPACES = {"sparse": "sparse", "code_sparse": "sparse"}
 _CODE_CUES = re.compile(
     r"\b(?:code|class|constant|function|method|module|implementation|implement|source code|symbol|"
     r"repository|repo|python|javascript|typescript)\b|\b\w+_\w+\b|\.(?:py|cpp|js|ts|rs|go)\b|`",
@@ -84,7 +83,7 @@ def named_sources(query: str, entries: dict[str, ManifestEntry]) -> tuple[str, d
 
 def _supports(entry: ManifestEntry, route: Route) -> bool:
     space = ROUTE_SPACES[route]
-    return space in entry.profiles and _QUERY_SPACES.get(route, space) in entry.profiles
+    return space in entry.profiles and query_space(route) in entry.profiles
 
 
 def available_routes(entries: dict[str, ManifestEntry]) -> tuple[Route, ...]:
@@ -183,21 +182,30 @@ class RetrievalPipeline:
 
         groups: dict[str, dict[Route, RouteMatch]] = {}
         matched_regions: dict[str, list[Evidence]] = {}
+        batches: dict[str, dict[Route, tuple[Embedding, Collection[str]]]] = {}
         for route in routes:
-            collection_space = ROUTE_SPACES[route]
-            query_space = _QUERY_SPACES.get(route, collection_space)
-            indexed = {key: entry.profiles[query_space] for key, entry in entries.items()
+            space = query_space(route)
+            indexed = {key: entry.profiles[space] for key, entry in entries.items()
                        if _supports(entry, route)}
             if not indexed:
                 continue
             profile = next(iter(indexed.values()))
             if any(stored != profile for stored in indexed.values()):
                 raise ValueError(f"Inconsistent index profiles for {route!r}")
-            rows = run_route(route, encode(query_space), vectors=vectors, limit=candidate_limit,
-                             source_ids=indexed.keys(), expected_profile=profile)
-            for rank, row in enumerate(rows, start=1):
-                entry = entries[row.source_id]
-                if (path := entry.evidence.get(row.evidence_id)) is None:
+            embedding = encode(space)
+            if embedding.profile.space != space or embedding.profile != profile:
+                raise ValueError(f"Query profile for {route!r} differs from the index profile")
+            batches.setdefault(ROUTE_SPACES[route], {})[route] = (embedding, indexed.keys())
+
+        results_by_route = {}
+        for collection, requests in batches.items():
+            responses = vectors.query_batch(collection, list(requests.values()), limit=candidate_limit)
+            results_by_route.update(zip(requests, responses, strict=True))
+
+        for route in routes:
+            for rank, row in enumerate(results_by_route.get(route, ()), start=1):
+                entry = entries[row.payload["source_id"]]
+                if (path := entry.evidence.get(str(row.id))) is None:
                     continue
                 evidence = read(path)
                 key = _page_id(evidence, entry) or evidence.id
