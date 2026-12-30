@@ -13,7 +13,7 @@ from ..core.storage.qdrant import VectorStore
 from ..retrieval_engine.pipeline import (
     RetrievalPipeline, available_routes, indexed_entries, named_sources, restrict_sources,
 )
-from .context import Packet, build_context
+from .context import Packet, hit_items, pack_context, select_evidence
 from .generation import generate_answer, resolve_claims
 from .gemini import Gemini
 from .models import Draft, Hop, Plan, Requirement, ResearchDiagnostics, ResearchLimits, ResearchResult
@@ -25,7 +25,6 @@ class ResearchState(TypedDict, total=False):
     plan: Plan
     pending: list[Requirement]
     new_evidence: bool
-    packed_hops: int
     planning_calls: int
     calls: int
     fallback: str | None
@@ -81,30 +80,34 @@ def research(
                 limit=limits.hits_per_hop, include_following_regions=True,
             )
             hits.extend(found)
-            candidates = tuple(item.id for hit in found for item in (
-                hit.evidence, *hit.regions, *hit.following_regions, *((hit.page,) if hit.page else ()),
-            ))
-            hops.append(Hop(need.query, mode, candidates,
-                            routes, tuple(need.routes), fallback or reason))
+            candidates = tuple(item.id for hit in found for item in hit_items(hit))
+            hops.append(Hop(need.query, mode, (), routes, tuple(need.routes), fallback or reason,
+                            retrieved_ids=candidates))
             fallback = None
         return dict(hits=hits, hops=hops, seen=seen, pending=[], fallback=None)
 
     def pack(state: ResearchState):
-        packets = build_context(
-            state["hits"], assets, max_chars=limits.max_chars, max_images=limits.max_images,
+        required = {need.kind for need in state["plan"].requirements}
+        selected = select_evidence(state["hits"], required)
+        packets = pack_context(
+            selected, assets, max_chars=limits.max_chars, max_images=limits.max_images,
             max_image_bytes=limits.max_image_bytes, max_packets=limits.max_packets,
-            required={need.kind for need in state["plan"].requirements},
+            required=required, searches=[set(hop.retrieved_ids) for hop in state["hops"]],
         )
         previous = {p.evidence.id for p in state["packets"]}
-        new = {p.evidence.id for p in packets} - previous
-        added = bool(new)
-        hops = list(state["hops"])
-        for index in range(state["packed_hops"], len(hops)):
-            hop = hops[index]
-            supplied = tuple(p.evidence.id for p in packets if p.evidence.id in new and p.evidence.id in hop.evidence_ids)
-            new.difference_update(supplied)
-            hops[index] = replace(hop, evidence_ids=supplied)
-        return dict(packets=packets, new_evidence=added, hops=hops, packed_hops=len(hops))
+        packed = {p.evidence.id for p in packets}
+        chosen = {c.evidence.id for c in selected} | packed
+        # Recompute the trace after every follow-up so displaced packets disappear.
+        hops, seen = [], set()
+        for hop in state["hops"]:
+            unique, duplicates = [], []
+            for key in hop.retrieved_ids:
+                (duplicates if key in seen else unique).append(key)
+                seen.add(key)
+            hops.append(replace(hop, duplicate_ids=tuple(duplicates),
+                                selected_ids=tuple(key for key in unique if key in chosen),
+                                evidence_ids=tuple(key for key in unique if key in packed)))
+        return dict(packets=packets, new_evidence=bool(packed - previous), hops=hops)
 
     def can_search(state: ResearchState, calls: int) -> bool:
         packets = state["packets"]
@@ -131,7 +134,10 @@ def research(
         if (draft := state.get("draft")) and draft.sufficient:
             claims = resolve_claims(draft, state["packets"], state["plan"])
             reason = "Incomplete or invalid claim citations for the required evidence."
-        diagnostics = ResearchDiagnostics(perf_counter() - start, state["planning_calls"])
+        diagnostics = ResearchDiagnostics(
+            perf_counter() - start, state["planning_calls"],
+            sum(bool(p.text) for p in state["packets"]), sum(bool(p.image) for p in state["packets"]),
+        )
         return dict(result=ResearchResult(claims, tuple(state["hops"]), state["calls"],
                                           None if claims else reason, diagnostics))
 
@@ -145,6 +151,6 @@ def research(
     graph.add_edge("answer", "follow_up")
     graph.add_conditional_edges("follow_up", lambda s: "retrieve" if s["pending"] else "finish")
     graph.add_edge("finish", END)
-    initial = ResearchState(hits=[], hops=[], packets=[], seen=set(), packed_hops=0, pending=[], calls=0, planning_calls=0,
+    initial = ResearchState(hits=[], hops=[], packets=[], seen=set(), pending=[], calls=0, planning_calls=0,
                             reason="No usable evidence within the context limits.")
     return graph.compile().invoke(initial, config={"recursion_limit": 10 + 4 * limits.max_hops})["result"]

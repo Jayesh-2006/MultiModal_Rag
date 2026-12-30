@@ -22,10 +22,11 @@ from multimodal_rag.core.models import Evidence, Source, SourceLocation, stable_
 from multimodal_rag.indexing_engine.ingestion.discovery import source_type
 from multimodal_rag.indexing_engine.manifest import Manifest, ManifestEntry
 from multimodal_rag.research_engine.gemini import GenerationError
-from multimodal_rag.research_engine.models import Citation, ResearchResult, attach_citations
+from multimodal_rag.research_engine.models import ResearchResult, attach_citations
 from multimodal_rag.retrieval_engine.models import SearchHit, SearchMode
+from ui.citations import CitationGroup, group_citations
 from ui.knowledge_bases import (
-    DEMO_NAME, DEMO_NAMESPACE, check_managed_path, delete_base, display_name, read_bases,
+    DEMO_NAMESPACE, check_managed_path, delete_base, display_name, read_bases,
     uploads_path, write_bases,
 )
 
@@ -36,19 +37,21 @@ QDRANT_HELP = "Check that the Qdrant service is running, then retry."
 
 
 @st.cache_resource(show_spinner=False)
-def demo_runtime():
-    check_managed_path(DEMO_ROOT / "indexes" / DEMO_NAMESPACE)
-    settings = replace(Settings.load(), data_root=str(DEMO_ROOT), namespace=DEMO_NAMESPACE)
-    return RAGEngine(settings), Lock()
+def runtime_lock():
+    return Lock()
+
+
+@st.cache_resource(show_spinner=False)
+def shared_engine(_namespace: str) -> RAGEngine:
+    # Initialize the shared encoders from the first active base, even if the demo was deleted.
+    settings = replace(Settings.load(), data_root=str(DEMO_ROOT), namespace=_namespace)
+    return RAGEngine(settings)
 
 
 @st.cache_resource(show_spinner=False, max_entries=8)
 def base_engine(namespace: str) -> RAGEngine:
-    demo, _ = demo_runtime()
-    if namespace == DEMO_NAMESPACE:
-        return demo
     check_managed_path(DEMO_ROOT / "indexes" / namespace)
-    return demo.with_namespace(namespace)
+    return shared_engine(namespace).with_namespace(namespace)
 
 
 def valid_name(name: str) -> bool:
@@ -127,15 +130,17 @@ def clear_results() -> None:
 
 def choose_base() -> str | None:
     bases = read_bases(DEMO_ROOT)
-    names = {DEMO_NAMESPACE: DEMO_NAME, **{
+    names = {
         key: row["name"] + (" (deletion pending)" if row["deleting"] else "")
-        for key, row in bases.items()
-    }}
+        for key, row in bases.items() if not row.get("deleted")
+    }
     if selected := st.session_state.pop("next_base", None):
         st.session_state.active_base = selected
     if st.session_state.get("active_base") not in names:
-        st.session_state.active_base = DEMO_NAMESPACE
-    namespace = st.selectbox("Knowledge base", list(names), format_func=names.__getitem__, key="active_base")
+        st.session_state.active_base = next(iter(names), None)
+    namespace = st.selectbox("Knowledge base", list(names), index=0 if names else None,
+                             format_func=names.__getitem__, key="active_base",
+                             placeholder="Create a knowledge base to get started")
     if st.session_state.get("last_base") != namespace:
         clear_results()
         st.session_state.last_base = namespace
@@ -159,11 +164,9 @@ def choose_base() -> str | None:
                     st.session_state.base_notice = f"Created {name}"
                     st.rerun()
 
-        if namespace == DEMO_NAMESPACE:
-            st.caption("The demo corpus is a permanent knowledge base.")
-        else:
+        if namespace is not None:
             row = bases[namespace]
-            if not row["deleting"]:
+            if namespace != DEMO_NAMESPACE and not row["deleting"]:
                 with st.form(f"rename-{namespace}"):
                     name = st.text_input("Knowledge base name", value=row["name"], max_chars=64)
                     if st.form_submit_button("Rename knowledge base"):
@@ -188,7 +191,7 @@ def choose_base() -> str | None:
                             show_error("Knowledge base deletion", error)
                         else:
                             base_engine.clear(namespace)
-                            st.session_state.next_base = DEMO_NAMESPACE
+                            st.session_state.next_base = next((key for key in names if key != namespace), None)
                             st.session_state.base_notice = f"Deleted {row['name']}"
                             st.rerun()
 
@@ -383,6 +386,7 @@ def show_trace(result: ResearchResult, evidence: dict[str, tuple[Source, Evidenc
         if diagnostics := result.diagnostics:
             st.text(f"Planning calls · {diagnostics.planning_calls}")
             st.text(f"Execution latency · {diagnostics.total_seconds:.2f} s")
+            st.text(f"Text packets · {diagnostics.text_packets}    Images · {diagnostics.images}")
         for number, hop in enumerate(result.hops, 1):
             st.markdown(f"**Hop {number}**")
             st.text(hop.query)
@@ -392,30 +396,27 @@ def show_trace(result: ResearchResult, evidence: dict[str, tuple[Source, Evidenc
                 st.text(f"Fallback mode · {hop.mode}")
             if hop.fallback_reason:
                 st.text(f"Fallback reason · {hop.fallback_reason}")
-            st.caption("Evidence added to context")
-            if not hop.evidence_ids:
-                st.text("No new evidence")
-            for evidence_id in hop.evidence_ids:
-                if evidence_id in evidence:
-                    source, item = evidence[evidence_id]
-                    st.text(" · ".join(filter(None, (Path(source.path).name, item.kind, locations(item.locations)))))
-                else:
-                    st.text("Evidence preview unavailable")
-
-
-def citation_label(citation: Citation) -> str:
-    file = Path(citation.source.path).name
-    specifics = []
-    for location in citation.locations:
-        if location.page is not None:
-            specifics.append(f"p. {location.page}")
-        if location.lines:
-            first, last = location.lines
-            specifics.append(str(first) if first == last else f"{first}–{last}")
-    if not specifics:
-        return file
-    separator = " · " if any(location.page is not None for location in citation.locations) else ":"
-    return file + separator + ", ".join(dict.fromkeys(specifics))
+            st.caption(f"Retrieved {len(hop.retrieved_ids)} · Selected {len(hop.selected_ids)} · "
+                       f"Packed {len(hop.evidence_ids)}")
+            selected, packed = set(hop.selected_ids), set(hop.evidence_ids)
+            unique = Counter(hop.retrieved_ids) - Counter(hop.duplicate_ids)
+            skipped = [key for key in unique if key not in selected]
+            for label, keys in (
+                ("Packed", hop.evidence_ids), ("Budget limit", [key for key in hop.selected_ids if key not in packed]),
+                ("Representation selection", skipped), ("Duplicate", hop.duplicate_ids),
+            ):
+                if not keys:
+                    continue
+                lines = []
+                for key in dict.fromkeys(keys):
+                    if key in evidence:
+                        source, item = evidence[key]
+                        lines.append(" · ".join(filter(None, (Path(source.path).name, item.kind,
+                                                             locations(item.locations), key))))
+                    else:
+                        lines.append(key)
+                with st.expander(f"{label} · {len(keys)}"):
+                    st.text("\n".join(lines))
 
 
 def markdown_label(label: str) -> str:
@@ -423,7 +424,9 @@ def markdown_label(label: str) -> str:
 
 
 def research_evidence(engine: RAGEngine, result: ResearchResult) -> dict[str, tuple[Source, Evidence]]:
-    wanted = {key for hop in result.hops for key in hop.evidence_ids}
+    wanted = {key for hop in result.hops for key in hop.retrieved_ids}
+    supplied = {key for hop in result.hops for key in hop.evidence_ids}
+    wanted.update(supplied)
     wanted.update(c.evidence_id for claim in result.claims for c in claim.citations)
     if not wanted:
         return {}
@@ -434,6 +437,8 @@ def research_evidence(engine: RAGEngine, result: ResearchResult) -> dict[str, tu
         for key in wanted.intersection(entry.evidence):
             item = engine.assets.read_evidence(entry.evidence[key])
             previews[key] = (entry.source, item)
+            if key not in supplied:
+                continue
             for location in item.locations:
                 if location.page is None:
                     continue
@@ -462,51 +467,61 @@ def show_cited_region(engine: RAGEngine, file: str, item: Evidence, page: Eviden
         st.caption("The stored PDF region is unavailable.")
 
 
+def show_citation_group(
+    engine: RAGEngine, group: CitationGroup, evidence: dict[str, tuple[Source, Evidence]],
+) -> None:
+    first = next(iter(group.citations.values()))
+    file = Path(first.source.path).name
+    label = locations(first.locations) or first.kind.title()
+    if group.page is not None:
+        label = f"Page {group.page}"
+    st.subheader(f"[{group.number}] {label}", anchor=f"cited-{group.number}")
+    with st.expander(f"View evidence · {label}", key=f"preview-{group.number}", on_change="rerun") as preview:
+        if not preview.open:
+            return
+        page_record = None
+        if group.page is not None:
+            page_record = evidence.get(stable_id(first.source.id, f"page:{group.page}"))
+        for key, citation in group.citations.items():
+            if record := evidence.get(key):
+                item = record[1]
+                show_evidence(engine, file, item)
+                if page_record and group.page is not None:
+                    show_cited_region(engine, file, item, page_record[1], group.page)
+            elif citation.asset:
+                show_image(engine, citation.asset, "Cited asset", f"Evidence from {file} · {label}")
+            else:
+                st.caption("The indexed evidence preview is unavailable.")
+        if page_record and page_record[1].asset and page_record[1].id not in group.citations:
+            with st.expander("Full PDF page"):
+                show_image(engine, page_record[1].asset, "Stored page render", f"{file} · {label}")
+
+
 def show_research(
     engine: RAGEngine, result: ResearchResult, evidence: dict[str, tuple[Source, Evidence]],
 ) -> None:
-    citations = {c.evidence_id: c for claim in result.claims for c in claim.citations}
-    labels = {key: citation_label(c) for key, c in citations.items()}
-    counts = Counter(labels.values())
-    for key, label in labels.items():
-        if counts[label] > 1:
-            citation = citations[key]
-            labels[key] = f"{label} · {citation.kind}"
-
+    blocks, groups = group_citations(result.claims)
     st.subheader("Answer")
     if result.abstained:
         st.warning(result.answer)
     else:
-        for claim in result.claims:
-            claim_sources = dict.fromkeys(c.evidence_id for c in claim.citations)
-            links = " · ".join(
-                f"[{markdown_label(labels[key])}](#cited-{key})" for key in claim_sources
-            )
+        for claim, numbers in zip(result.claims, blocks, strict=True):
+            links = " ".join(f"[\\[{number}\\]](#cited-{number})" for number in numbers)
             st.markdown(attach_citations(claim.text.replace("![", "!&#91;"), links))
 
     supplied = dict.fromkeys(evidence_id for hop in result.hops for evidence_id in hop.evidence_ids)
-    if citations:
+    citations = {key for group in groups for key in group.citations}
+    documents: dict[str, list[CitationGroup]] = {}
+    for group in groups:
+        source = next(iter(group.citations.values())).source
+        documents.setdefault(source.id, []).append(group)
+    if documents:
         st.subheader("Cited sources")
-    for key, citation in citations.items():
-        file = Path(citation.source.path).name
-        st.subheader(markdown_label(labels[key]), anchor=f"cited-{key}")
-        with st.expander(f"View {citation.kind} evidence · {file}", key=f"preview-{key}", on_change="rerun") as preview:
-            if not preview.open:
-                continue
-            if record := evidence.get(key):
-                item = record[1]
-                show_evidence(engine, file, item)
-                for page in dict.fromkeys(loc.page for loc in item.locations if loc.page is not None):
-                    page_record = evidence.get(stable_id(citation.source.id, f"page:{page}"))
-                    if page_record and page_record[1].asset and item.asset != page_record[1].asset:
-                        stored_page = page_record[1]
-                        show_cited_region(engine, file, item, stored_page, page)
-                        with st.expander(f"Full PDF page {page}"):
-                            show_image(engine, stored_page.asset, "Stored page render", f"{file} · page {page}")
-            elif citation.asset:
-                show_image(engine, citation.asset, "Cited asset", f"Evidence cited from {citation_label(citation)}")
-            else:
-                st.caption("The indexed evidence preview is unavailable.")
+    for document in documents.values():
+        source = next(iter(document[0].citations.values())).source
+        st.subheader(markdown_label(Path(source.path).name))
+        for group in document:
+            show_citation_group(engine, group, evidence)
     remaining = [evidence_id for evidence_id in supplied if evidence_id not in citations and evidence_id in evidence]
     if remaining:
         with st.expander("Additional evidence from retrieval"):
@@ -546,14 +561,8 @@ def main() -> None:
     st.set_page_config(page_title="Multimodal RAG", layout="wide", initial_sidebar_state="expanded")
     st.title("Multimodal RAG")
     st.caption("Search indexed documents, code and images, or ask a question and inspect the cited evidence.")
-    try:
-        _, lock = demo_runtime()
-    except Exception as error:
-        show_error("Opening local storage", error)
-        return
-
     # Serialize catalog changes and SDK operations across all Streamlit sessions.
-    with lock:
+    with runtime_lock():
         with st.sidebar:
             try:
                 namespace = choose_base()

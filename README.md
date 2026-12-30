@@ -65,7 +65,9 @@ docker compose -f compose.yaml -f compose.ui.yaml up --build -d app
 
 Open [localhost:8501](http://localhost:8501), create or select a knowledge base, and upload your files. To use the quickstart sample, upload the files from `data/part5/mixed/corpus/`. Try **Visual** search with “What is the leftmost relay in the Juniper wiring sheet?”
 
-The demo uses the SDK directly. It supports separate knowledge bases, source filters, evidence previews, and links from research citations to the supporting passage, code excerpt, or image.
+The demo uses the SDK directly. It supports separate knowledge bases, source filters and numbered citations linked to evidence previews. The sources section groups PDF citations by document and page while retaining every cited region and image. The execution trace shows retrieved, selected and packed evidence, including duplicates and budget exclusions.
+
+To remove the built-in **Demo corpus**, select it and open **Manage knowledge bases**. Confirm deletion and choose **Delete knowledge base**. This permanently removes its managed uploads, index and Qdrant collections. The app switches to another knowledge base or lets you create one.
 
 ![Streamlit visual search returning the Juniper wiring diagram](ui/screenshots/visual-search.png)
 
@@ -126,7 +128,7 @@ Indexing validates each collection and its embedding profiles once per indexing 
 
 Research uses a synchronous LangGraph state machine. It scopes sources, plans requirements, executes the planned searches, packs context, generates an answer and validates citations. A missing fact can trigger a follow-up when there is room for another search and answer. The graph ends with cited claims or an abstention. LangChain sends ordered evidence headers and images to Gemini using native JSON schemas. Pydantic validates the response strictly.
 
-Text and code retain parser boundaries wherever the embedding tokenizer fits. Oversized regions split at token-aware character offsets with source locations preserved. PDF hits retain candidate regions and their route scores for research. Context packing gives requested evidence kinds priority under tight budgets and can supply a table alongside the selected prose. Citation validation checks the supplied packet and its evidence type. Semantic support requires reviewing the cited content.
+Text and code retain parser boundaries wherever the embedding tokenizer fits. Oversized regions split at token-aware character offsets with source locations preserved. Research considers all planned searches together and groups PDF evidence by source and page before packing. It favors extracted text for prose and can use a page image for a passage with a substantial figure or a visual match. Distinct matched passages and structured tables can stay separate. Under tight budgets, required evidence kinds and results from different searches receive priority. Citation validation checks the supplied packet and its evidence type. Semantic support requires reviewing the cited content.
 
 ## Evaluation
 

@@ -26,15 +26,18 @@ def read_bases(root: Path) -> dict[str, dict]:
     try:
         bases = json.loads(path.read_bytes())
     except FileNotFoundError:
-        return {}
+        bases = {}
     if not isinstance(bases, dict) or any(
-        not BASE_ID.fullmatch(key) or not isinstance(row, dict)
+        (key != DEMO_NAMESPACE and not BASE_ID.fullmatch(key)) or not isinstance(row, dict)
         or not isinstance(row.get("name"), str) or not row["name"].strip()
         or type(row.get("deleting")) is not bool
+        or (key == DEMO_NAMESPACE and row["name"] != DEMO_NAME)
+        or ("deleted" in row and (key != DEMO_NAMESPACE or type(row["deleted"]) is not bool))
         for key, row in bases.items()
     ):
         raise ValueError("Invalid knowledge base catalog.")
-    return bases
+    # Older catalogs kept the demo implicit. Retain a deletion record so it stays hidden on restart.
+    return {DEMO_NAMESPACE: {"name": DEMO_NAME, "deleting": False}, **bases}
 
 
 def write_bases(root: Path, bases: dict[str, dict]) -> None:
@@ -57,9 +60,12 @@ def uploads_path(root: Path, namespace: str) -> Path:
 
 
 def delete_base(root: Path, namespace: str, bases: dict[str, dict], qdrant_url: str) -> None:
-    if not BASE_ID.fullmatch(namespace) or namespace not in bases:
+    demo = namespace == DEMO_NAMESPACE
+    if (not demo and not BASE_ID.fullmatch(namespace)) or namespace not in bases or bases[namespace].get("deleted"):
         raise ValueError("Only a registered knowledge base can be deleted.")
-    paths = (root / "indexes" / namespace, uploads_path(root, namespace).parent)
+    uploads = uploads_path(root, namespace)
+    # The demo uploads live directly under root, alongside the catalog and other bases.
+    paths = (root / "indexes" / namespace, uploads if demo else uploads.parent)
     for path in paths:
         check_managed_path(path)
         if path.exists() and not path.is_dir():
@@ -80,5 +86,8 @@ def delete_base(root: Path, namespace: str, bases: dict[str, dict], qdrant_url: 
         if path.exists():
             rmtree(path)
 
-    del bases[namespace]
+    if demo:
+        bases[namespace] = {"name": DEMO_NAME, "deleting": False, "deleted": True}
+    else:
+        del bases[namespace]
     write_bases(root, bases)

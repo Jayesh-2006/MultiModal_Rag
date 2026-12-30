@@ -72,12 +72,17 @@ class Hop:
     routes: tuple[Route, ...] = ()
     requested_routes: tuple[str, ...] = ()
     fallback_reason: str | None = None
+    retrieved_ids: tuple[str, ...] = ()
+    selected_ids: tuple[str, ...] = ()
+    duplicate_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class ResearchDiagnostics:
     total_seconds: float
     planning_calls: int
+    text_packets: int = 0
+    images: int = 0
 
 
 @dataclass(frozen=True)

@@ -6,8 +6,9 @@ from multimodal_rag.core.models import EmbeddingProfile, Evidence, Source, Sourc
 from multimodal_rag.indexing_engine.manifest import ManifestEntry
 from multimodal_rag.research_engine import pipeline
 from multimodal_rag.research_engine.context import build_context
-from multimodal_rag.research_engine.models import Draft, Plan, Requirement, ResearchLimits
-from multimodal_rag.retrieval_engine.models import SearchHit
+from multimodal_rag.research_engine.models import Citation, Claim, Draft, Plan, Requirement, ResearchLimits
+from multimodal_rag.retrieval_engine.models import RouteMatch, SearchHit
+from ui.citations import group_citations
 
 
 @pytest.mark.parametrize("kind,ref,accepted", [
@@ -154,8 +155,6 @@ def test_named_code_and_cross_source_scope(monkeypatch):
 
 
 def test_visual_match_and_table_both_supplied(tmp_path):
-    from multimodal_rag.retrieval_engine.models import RouteMatch
-
     source = Source("pdf", "ledger.pdf", ".pdf", "hash")
     page = Evidence("page", "pdf", "page", asset="render.png")
     (tmp_path / page.asset).write_bytes(b"render")
@@ -164,6 +163,119 @@ def test_visual_match_and_table_both_supplied(tmp_path):
     packets = build_context([hit], Mock(path=lambda path: tmp_path / path), max_chars=100, max_images=1,
                             max_image_bytes=100, max_packets=2, required={"table", "visual"})
     assert {p.evidence.id for p in packets} == {"table", "page"}
+
+
+@pytest.fixture
+def pdf_hits(tmp_path):
+    source = Source("pdf", "report.pdf", ".pdf", "hash")
+    assets = Mock(path=lambda name: tmp_path / name)
+
+    def hit(number, *, visual=False, figure=False):
+        loc = [SourceLocation(page=number, bounds=(0, 0, 1, 0.4))]
+        page = Evidence(f"page{number}", source.id, "page", locations=loc, asset=f"{number}.png")
+        (tmp_path / page.asset).write_bytes(b"image")
+        text = Evidence(f"text{number}", source.id, "text", "passage", loc)
+        regions = [text]
+        if figure:
+            regions.append(Evidence(f"figure{number}", source.id, "figure", locations=loc, asset=page.asset))
+        matches = {"visual": RouteMatch(page, 1, 1)} if visual else {"text": RouteMatch(text, 1, 1)}
+        return SearchHit(text, source, page, matches, 1, 1, 1, regions=tuple(regions))
+
+    return hit, assets
+
+
+def test_visual_requirement_is_local_to_retrieved_page(pdf_hits):
+    hit, assets = pdf_hits
+    packets = build_context([hit(1), hit(2, visual=True)], assets, required={"document", "visual"},
+                            max_chars=100, max_packets=4, max_images=2, max_image_bytes=20)
+    assert [(p.evidence.id, bool(p.image)) for p in packets] == [("text1", False), ("page2", True)]
+
+
+def test_same_page_routes_and_distinct_regions(pdf_hits):
+    hit, assets = pdf_hits
+    prose, visual = hit(1), hit(1, visual=True)
+    limits = dict(max_chars=100, max_packets=4, max_images=1, max_image_bytes=20)
+    packets = build_context([prose, visual], assets, **limits)
+    assert [p.evidence.id for p in packets] == ["page1"]
+    second = Evidence("second", prose.source.id, "text", "another passage", prose.evidence.locations)
+    distinct = SearchHit(second, prose.source, prose.page, {"sparse": RouteMatch(second, 1, 1)}, 1, 1, 1)
+    packets = build_context([prose, visual, distinct], assets, **limits)
+    assert {p.evidence.id for p in packets} == {"text1", "second", "page1"}
+
+
+def test_later_visual_match_and_budget_fallback(pdf_hits):
+    hit, assets = pdf_hits
+    hits = [hit(1, figure=True), hit(2, visual=True)]
+    limits = dict(max_packets=2, max_chars=7, max_images=1, max_image_bytes=5)
+    packets = build_context(hits, assets, required={"document", "visual"}, **limits)
+    assert {p.evidence.id for p in packets} == {"text1", "page2"}
+    assert sum(len(p.image or b"") for p in packets) == 5
+    assert sum(len(p.text) for p in packets) == 7
+    limits.update(max_image_bytes=4, max_chars=6)
+    assert not build_context(hits, assets, **limits)
+
+
+def test_initial_searches_share_budget_and_trace(monkeypatch, pdf_hits):
+    hit, assets = pdf_hits
+    monkeypatch.setattr(pipeline, "indexed_entries", lambda assets: {})
+    monkeypatch.setattr(pipeline, "available_routes", lambda entries: ("text", "visual"))
+    client = Mock()
+    client.generate.side_effect = [
+        Plan(requirements=[Requirement(query="summary", kind="document", routes=["text"]),
+                           Requirement(query="chart", kind="visual", routes=["visual"])]),
+        Draft(sufficient=True, missing="", follow_up=None,
+              claims=[{"text": "Summary and chart", "citations": ["E1", "E2"]}]),
+    ]
+    search = Mock(side_effect=[[hit(1), hit(2)], [hit(3, visual=True)]])
+    result = pipeline.research("summary and chart", retrieval=Mock(search_routes=search), assets=assets,
+                               vectors=Mock(), client=client,
+                               limits=ResearchLimits(max_calls=2, max_packets=2, max_images=1))
+    assert result.calls == 2 and not result.abstained
+    first, second = result.hops
+    assert first.retrieved_ids == ("text1", "page1", "text2", "page2")
+    assert first.selected_ids == ("text1", "text2")
+    assert first.evidence_ids == ("text1",)
+    assert second.selected_ids == second.evidence_ids == ("page3",)
+
+
+def test_follow_up_reconsiders_page_and_reports_duplicates(monkeypatch, pdf_hits):
+    hit, assets = pdf_hits
+    first, second = hit(1), hit(1, visual=True)
+    monkeypatch.setattr(pipeline, "indexed_entries", lambda assets: {})
+    monkeypatch.setattr(pipeline, "available_routes", lambda entries: ("text", "visual"))
+    client = Mock()
+    client.generate.side_effect = [
+        Plan(requirements=[Requirement(query="summary", kind="document", routes=["text"])]),
+        Draft(sufficient=False, missing="chart", claims=[],
+              follow_up=Requirement(query="chart", kind="visual", routes=["visual"])),
+        Draft(sufficient=True, missing="", follow_up=None, claims=[{"text": "Result", "citations": ["E1"]}]),
+    ]
+    search = Mock(side_effect=[[first], [second]])
+    result = pipeline.research("summary", retrieval=Mock(search_routes=search), assets=assets,
+                               vectors=Mock(), client=client, limits=ResearchLimits())
+    assert result.calls == 3 and not result.abstained
+    assert result.hops[0].retrieved_ids == ("text1", "page1")
+    assert result.hops[0].selected_ids == result.hops[0].evidence_ids == ("page1",)
+    assert set(result.hops[1].duplicate_ids) == {"text1", "page1"}
+    assert not result.hops[1].evidence_ids
+    assert result.diagnostics.images == 1 and result.diagnostics.text_packets == 0
+    assert result.claims[0].citations[0].evidence_id == "page1"
+
+
+def test_numbered_citations_preserve_page_and_non_pdf_ids():
+    pdf = Source("pdf", "report.pdf", ".pdf", "hash")
+    code = Source("code", "worker.py", ".py", "hash")
+    image = Source("image", "chart.png", ".png", "hash")
+    loc = (SourceLocation(page=2),)
+    text = Citation("E3", pdf, "text", "text", loc, None)
+    page = Citation("E1", pdf, "page", "page", loc, "page.png")
+    function = Citation("E2", code, "code", "code", (SourceLocation(lines=(3, 6)),), None)
+    chart = Citation("E4", image, "chart", "image", (), "chart.png")
+    blocks, groups = group_citations((Claim("First", (text, page, function, text)),
+                                      Claim("Second", (chart, page))))
+    assert blocks == [(1, 2), (3, 1)]
+    assert [list(group.citations) for group in groups] == [["text", "page"], ["code"], ["chart"]]
+    assert groups[0].citations["page"] is page and groups[0].page == 2
 
 
 @pytest.mark.parametrize("kind,required,accepted", [("image", "table", False), ("page", "table", False),
