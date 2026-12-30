@@ -1,5 +1,7 @@
 # Document research and PDF citation incident
 
+This report describes a historical incident and the fixes tested at the time. The current SDK uses Gemini planning. The adaptive runs below refer to an earlier implementation. See the [research example](../README.md#ask-a-question-with-citations) for the current API.
+
 The Streamlit incident was reported with three retrieval hops, three Gemini calls and 13.12 seconds. The user removed the private PDF. The demo manifest and upload inventory had seven other sources, and a count-only Qdrant check found no points outside those registered sources in any of the three collections. The Streamlit process log had no Gemini draft, and the UI retained its structured research result in session state. Extraction and the rejected draft for the private run cannot be audited.
 
 ## Reproduction
@@ -70,4 +72,4 @@ All 11 existing Compose tests passed. Focused checks exercised exact and ambiguo
 
 ## Limits
 
-Exact names scope retrieval when they resolve unambiguously. Implicit source descriptions still rely on retrieval and planning. Duplicate basenames require a full indexed path to force scope. One representative hit per PDF page remains the search interface. Research adds at most two following regions from that page. Longer sections and unusual layout order can still leave relevant evidence out, and explicit text or sparse search cannot read image-only pages. Gemini drafts, route selections and latency vary between runs. The private report and the synthetic replay establish similar observed symptoms, with no direct evidence of the private draft or its indexed chunks.
+Exact names scope retrieval when they resolve unambiguously. Implicit source descriptions still rely on retrieval and planning. Duplicate basenames require a full indexed path to force scope. Search returns one representative hit per PDF page. Research considers matched regions across searches and can include up to two following text regions from the same page. A page render can supply both a passage and its figure when a single representation is sufficient. Longer sections and unusual layout order can still leave relevant evidence out, and explicit text or sparse search cannot read image-only pages. Gemini drafts, route selections and latency vary between runs. The private report and the synthetic replay establish similar observed symptoms, with no direct evidence of the private draft or its indexed chunks.

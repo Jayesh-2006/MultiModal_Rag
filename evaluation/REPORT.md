@@ -1,6 +1,8 @@
 # Part 5 evaluation report
 
-This run evaluates a fixed sample of 24 public ViDoRe ArxivQA questions and ten original mixed-corpus questions. The public slice measures recovery of the labeled scientific figure. The original corpus exercises source-code search, tables, charts, layout, multi-source answers, citations and abstention. Dataset licensing, alternatives, exposure risks and the scoring protocol are documented separately. [Evaluation protocol](PROTOCOL.md)
+These historical runs cover 24 public ViDoRe ArxivQA questions and ten original mixed-corpus questions. The public sample measures recovery of the labeled scientific figure. The mixed corpus covers source code, tables, charts, layout, multi-source answers, citations and abstention.
+
+The results reflect the implementations tested at the time. The current SDK uses Gemini planning and page-aware evidence selection. The earlier rules and adaptive strategies appear here for comparison. See the [evaluation protocol](PROTOCOL.md) for the commands available in this checkout.
 
 ## Public figure retrieval
 
@@ -108,7 +110,7 @@ Provider-stage medians use successful attempts and include network and response 
 
 The runnable demo ranked `relay.py`, `wiring.png` and `capacity.pdf` first on independent code, visual and text searches, respectively. It then used the wiring image to identify Sable, page 1 of the capacity ledger for 72 crates, and lines 1–4 of `relay.py` for the threshold of 37. The final comparison sentence cited only the code reference in the demo run. The preceding capacity sentence carried the ledger citation. This citation-completeness gap is outside the benchmark table.
 
-The bounded samples support independent visual retrieval for scientific figures and show that semantic routing can recover implicit modality cues. They also expose shared-budget displacement, within-page evidence selection and plan-kind validation as practical limits. Adaptive escalation prevented a plausible code-route miss on this corpus while recording zero initial planning bypasses. Keep default Gemini research and treat both datasets as small diagnostics. The existing Compose test suite passed all 11 tests. [Reproduction commands and SDK demo](../README.md#reproduce-the-evaluation)
+The bounded samples support independent visual retrieval for scientific figures and show that semantic routing can recover implicit modality cues. They also expose shared-budget displacement, within-page evidence selection and plan-kind validation as practical limits. Adaptive escalation prevented a plausible code-route miss on this corpus while recording zero initial planning bypasses. The Compose test suite passed all 11 tests at the time of this run. [Evaluation commands](PROTOCOL.md) · [SDK quickstart](../README.md#quickstart)
 
 ## Correctness and retrieval quality follow-up
 
@@ -119,9 +121,9 @@ The following measurements are separate from the historical results above. The P
 | Run | Recall@1 | Recall@4 | Recall@10 | MRR@10 | nDCG@10 | Supplied recall | Median search |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Part 1 auto | .481 | .648 | .648 | .722 | .635 | .648 | 199 ms |
-| Current auto | .481 | .648 | .648 | .722 | .635 | .648 | 242 ms |
+| Follow-up auto | .481 | .648 | .648 | .722 | .635 | .648 | 242 ms |
 | Part 1 hybrid | .481 | .759 | .926 | .754 | .737 | .648 | 646 ms |
-| Current hybrid | .481 | .759 | .926 | .754 | .737 | .648 | 650 ms |
+| Follow-up hybrid | .481 | .759 | .926 | .754 | .737 | .648 | 650 ms |
 | Extended auto before scan fallback | .589 | .722 | .722 | .767 | .714 | .722 | 270 ms |
 | Extended auto after scan fallback | .656 | .789 | .789 | .833 | .781 | .789 | 240 ms |
 | Extended hybrid | .656 | .856 | .956 | .852 | .842 | .789 | 589 ms |
@@ -144,6 +146,6 @@ Gemini 3.1 Flash Lite received a newly generated blue square and a note with a c
 | Adaptive | 2 | 3 | 7.53 s | Correct after ambiguous-intent escalation |
 | Single hop | 1 | 2 | 6.40 s | Correct |
 
-These four requests consumed ten provider calls. The sample is too small to infer a strategy advantage. Citation support here was checked against the generated facts. Structural reference validation alone cannot establish semantic support. [Comparison protocol](PROTOCOL.md#correctness-and-retrieval-quality-comparison)
+These four requests consumed ten provider calls. The sample is too small to infer a strategy advantage. Citation support here was checked against the generated facts. Structural reference validation alone cannot establish semantic support. [Retrieval comparison commands](PROTOCOL.md#retrieval)
 
 The offline Tern replay used the recorded plan and two insufficient drafts. Both versions made three scripted calls, retrieved and supplied the labeled page, and abstained with zero cited recall. The table was absent from both original drafts' inputs and present in both new inputs. The replay took 13.78 seconds on Part 1 and 11.09 seconds on the new index, including cold model loading. This measures evidence availability with fixed decisions.
